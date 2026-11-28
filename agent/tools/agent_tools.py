@@ -367,6 +367,7 @@ def append_file(path: str, content: str) -> str:
 
 def write_or_append_file(path: str, content: str, mode: str = "a", message: str | None = None) -> str:
     path = _relative_paths_helper(path)
+    logger.info(f"Writing file to {path}")
     try:
         if not Path(path).exists():
             Path(path).mkdir(parents=True)
@@ -686,7 +687,7 @@ if __name__=="__main__":
     print(list_files("."))
     print(write_file("test.txt", "test"))
     print(read_file("test.txt"))
-    print(run_bash("rm ./test.txt"))
+    print(run_bash("rm ./test.txt", cwd="."))
     #print(json.dumps(TOOL_DEFINITIONS))
 # Moved test to tests; have not tested since.
 

@@ -1,5 +1,5 @@
 #!/usr/local/bin/python
-
+from __future__ import annotations
 import os
 import time
 import json
@@ -10,7 +10,7 @@ import platform
 from pathlib import Path
 from collections import Counter, deque
 from typing import List, Dict, Any
-
+from pprint import pformat
 
 from openai import OpenAI
 from dotenv import load_dotenv
@@ -18,9 +18,10 @@ from dotenv import load_dotenv
 
 # Import internal modules from /agent
 import sys
-for path in "/agent", "/agent/skill_system":
-    if Path(path).exists() and path not in sys.path:
-        sys.path.append(path)
+
+# for path in "/agent", "/agent/skill_system":
+#     if Path(path).exists() and path not in sys.path:
+#         sys.path.append(path)
 
 # Fix the import issue for skill_system internal imports
 if Path(__file__).parent not in sys.path:
@@ -100,16 +101,15 @@ def main(args):
 
     api = LLMBackend(backend=args.backend)
     if args.model:
-        api.model = args.model
+        api.model = api.find_model(args.model)
 
     if args.context_limit:
-        api.context_limit = args.context_limit
+        api.update_context_limit(args.context_limit)
 
     try:
         if args.port and args.port != -1:
-
             logger.info(f"Using port override: {args.port}")
-            api.port = int(args.port)
+            api.port = int(args.port) or api.port
         client, default_model = api.get_client()
     except Exception as e:
         logger.error(f"Client initialization failed: {e}")
@@ -403,7 +403,7 @@ class LLMAgent:
                         logger.info("Tool %s output: %s...", func_name, result)
 
                     except Exception as e:
-                        logger.exception("Tool %s failed", func_name)
+                        logger.exception("Tool %s failed \n %s", func_name, pformat(tool_args))
                         result = f"Error executing tool {func_name}: {e}"
 
                     messages.append({
@@ -465,7 +465,7 @@ if __name__ == "__main__":
     parser.add_argument("--backend", choices=BACKEND_MAP.keys(), required=True, help="LLM backend to use")
     parser.add_argument("--system-prompt", default="", help="Path to system prompt file")
     parser.add_argument("--user-prompt", default="user_prompt.md", help="Path to user prompt file")
-    parser.add_argument("--model", help="Override model name")
+    parser.add_argument("--model", default="", help="Override model name")
     parser.add_argument("--max-turns", type=int, default=DEFAULT_MAX_TURNS, help="Maximum agent turns")
     parser.add_argument("--context-limit", type=int, default=DEFAULT_CONTEXT_LIMIT, help="Context window limit")
     parser.add_argument("--log-level", default=os.getenv("AGENT_LOG_LEVEL", DEFAULT_LOG_LEVEL), help="Logging level")

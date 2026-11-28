@@ -324,9 +324,22 @@ def _set(root, path, value):
     else:
         parent[key] = value
 
+import json
+REPL_LOCALS = {
+    "Path": Path,
+    "os": os,
+    "sys": sys,
+    "json": json,
+    "re": re,
+    "inspect": inspect,
+}
+
 def _coerce(value):
     if not isinstance(value, str):
         return value
+    # Special handling
+    if value.startswith("eval(") and value.endswith(")"):
+        value = eval(value[5:-1], {"__builtins__": __builtins__}, REPL_LOCALS)
     if value.lower() in ("true", "false"):
         return value.lower() == "true"
     try:
