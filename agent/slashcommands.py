@@ -776,14 +776,19 @@ def history_command(repl, *args, **kwargs):
         repl.save_conversation_history()
 
 def role_command(repl, *args, **kwargs):
-    console = repl.ui_console
-    with repl._state_lock:
-        repl.current_role = args[0]
+    if len(args) > 0:
+        with repl._state_lock:
+            repl.current_role = args[0]
+            repl.prompt_gen.reload_profiles()
+            repl.base_system_prompt = repl.prompt_gen.generate_prompt(repl.current_role)
+            repl.system_prompt = repl._build_system_prompt()
+            repl.messages = [{"role": "system", "content": repl.system_prompt}] + repl.messages[1:]
+        repl.ui_messages.post(f"[yellow]Role switched to: {repl.current_role}[/yellow]")
+    else:
         repl.prompt_gen.reload_profiles()
-        repl.base_system_prompt = repl.prompt_gen.generate_prompt(repl.current_role)
-        repl.system_prompt = repl._build_system_prompt()
-        repl.messages = [{"role": "system", "content": repl.system_prompt}] + repl.messages[1:]
-    repl.ui_messages.post(f"[yellow]Role switched to: {repl.current_role}[/yellow]")
+        roles = repl.prompt_gen.get_role_names()
+        roles_str = (" Available llm roles: \n""\n - ".join(roles))
+        repl.ui_messages.post(f"{roles_str}")
 
 def model_command(repl, *args, **kwargs):
     console = repl.ui_console

@@ -45,6 +45,7 @@ class APIEndpoint:
         self.timeout: int = 60
         self.extra = {}
 
+
     @classmethod
     def from_config(cls, cfg: BackendConfig) -> "APIEndpoint":
         try:
@@ -566,6 +567,7 @@ class AIHordeEndpoint(APIEndpoint):
 
         # if not self.api_key:
         #     raise RuntimeError("AIHORDE_API_KEY not set.")
+        self.base_url = self.base_url or ProxyConfig().from_file("backend.yaml").backend(name="aihorde").base_url
         self.api_key = kwargs.get("api_key")
 
         self.ctx_size = 8192

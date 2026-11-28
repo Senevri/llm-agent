@@ -390,13 +390,13 @@ def discover_context_window(base_url: str, model: str, default: int = 4096, back
     """Served context window from Ollama's native API. Falls back to
     /api/show (model max) then to the server default. base_url is the
     OpenAI-compat URL, e.g. http://host:11434/v1; we strip /v1."""
-    if backend == "ollama":
+    if backend in ["ollama", "ollama_cloud"]:
         return discover_ollama_context_window(base_url, model, default)
-    elif backend == "openai":
+    elif backend in ["openai", "aihorde", "openrouter"]:
         return discover_openai_context_window(base_url, model, default)
     elif backend == "mistral":
         return discover_mistral_context_window(base_url, model, default)
-    elif backend in ["openai", "koboldcpp", "llamacpp"]:
+    elif backend in ["koboldcpp", "llamacpp"]:
         return discover_llama_context_window(base_url, model, default)
 
 def discover_ollama_context_window(base_url, model, default=4096):
@@ -493,7 +493,7 @@ def discover_openai_context_window(
     if not models_data:
         return default
 
-    contex_window_keys = ["context_window", "n_ctx", "max_tokens"]
+    contex_window_keys = ["context_window", "n_ctx", "max_tokens", "context_length"]
     try:
         for m in models_data:
             # OpenAI/Mistral use "id" for the model identifier
