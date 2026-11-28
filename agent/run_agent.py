@@ -223,6 +223,7 @@ def register_core_tools():
 DEFAULT_LOG_LEVEL = "INFO"
 DEFAULT_MAX_TURNS = 100
 DEFAULT_CONTEXT_LIMIT = 100
+MAX_CONTEXT_MESSAGES = int(os.getenv("AGENT_MAX_CONTEXT", "40"))
 
 from datetime import datetime
 
@@ -289,6 +290,7 @@ class LLMAgent:
             max_turns: int = DEFAULT_MAX_TURNS, logger=None, sleep_time=0):
         """Run one user-facing assistant turn, executing safe tools as needed."""
         empty_streak = 0
+        warning_sent = False
 
         logger = logger or self.logger
         rate_limit_counter = 0
@@ -299,12 +301,31 @@ class LLMAgent:
 
             assert isinstance(api.usage, UsageTracker)
             orig_len = len(messages)
-            messages, removed = self._trim_context(messages).values()
-            if len(messages) == orig_len:
-                #Nothing removed
-                pass
-            else:
-                logger.info(f"removed messages: {removed}")
+            trim_result = self._trim_context(messages)
+            messages = trim_result["messages"]
+            removed = trim_result.get("removed_sections", [])
+            if len(messages) != orig_len and removed:
+                logger.info(f"compressed {len(removed)} section(s) of history")
+
+            # Pre-emptive warning + forced trim, mirroring llm_repl.py:
+            # at >=85% of the discovered window, ask the model to save its
+            # state and force a compression so a single large tool result
+            # does not push us over on the next request.
+            if api.usage.last_prompt_tokens and api.usage.context_limit > 0:
+                pct = api.usage.context_pct
+                if pct >= 80.0 and not warning_sent:
+                    messages.append({
+                        "role": "system",
+                        "content": (f"Warning: context usage at {pct:.0f}% "
+                                    f"({api.usage.last_prompt_tokens}/"
+                                    f"{api.usage.context_limit} tokens). "
+                                    "Save important state and prepare to continue "
+                                    "from a compressed history.")
+                    })
+                    warning_sent = True
+                if pct >= 85.0:
+                    logger.info("Pre-emptive forced trim at %.0f%% context", pct)
+                    messages = self._trim_context(messages, force=True)["messages"]
 
             if (api.usage.rate_limited() and api.usage.remaining_tpm < estimate_tokens(messages)):
                 # could use usage.remaining_rps
@@ -345,7 +366,30 @@ class LLMAgent:
                 if clarification in ("q", "quit", "exit"):
                     break
                 messages.append({"role": "user", "content": str(clarification)})
+                continue
             except Exception as e:
+                err_str = str(e)
+                # Context-window overflow: the previous trim was one step too
+                # late (e.g. a large tool result landed after the 80% gate).
+                # Recover by trimming and retrying, instead of aborting.
+                if ("request exceeds the context window" in err_str
+                        or "exceeds the available context size" in err_str
+                        or "maximum context length" in err_str):
+                    logger.warning(
+                        "Context overflow (%s); forcing emergency trim", err_str[:120])
+                    n_ctx = (getattr(e, "body", None) or {})
+                    if isinstance(n_ctx, dict):
+                        n_ctx = n_ctx.get("error", {}).get("n_ctx")
+                    if n_ctx:
+                        api.update_context_limit(int(n_ctx))
+                    messages = self._trim_context(messages, force=True)["messages"]
+                    if not warning_sent:
+                        messages.append({
+                            "role": "system",
+                            "content": ("Conversation history compressed. "
+                                        "Continue from the supplied historical summary.")
+                        })
+                    continue
                 action, delay = classify_api_error(e)
                 if action is Action.ABORT:
                     logger.error(f"Aborting on: {e}")
@@ -413,6 +457,22 @@ class LLMAgent:
                         "content": result
                     })
 
+                # Mid-turn emergency trim: a tool result can push us past 90%
+                # between the last successful request and the next one. Trim
+                # now so the next request does not overflow (which would force
+                # a much more expensive forced trim + retry on the error path).
+                if api.usage.context_pct >= 90.0:
+                    logger.warning(
+                        "Emergency trim after tool calls (ctx=%s)",
+                        api.usage.summary())
+                    messages = self._trim_context(messages, force=True)["messages"]
+                    if not warning_sent:
+                        messages.append({
+                            "role": "system",
+                            "content": ("Conversation history compressed. "
+                                        "Continue from the supplied historical summary.")
+                        })
+
             elif msg.content:
                 break
         else:
@@ -421,12 +481,11 @@ class LLMAgent:
 
 
     def _trim_context(self, messages, force: bool = False) -> dict[str, Any]:
-        # First two messages are system and user
+        # First two messages are system and user; protect them verbatim.
         protected_count = 2
         snapshot = list(messages[protected_count:])
-        anchor = protected_count + len(snapshot)
 
-        compressor = Compressor(self.api, 40)
+        compressor = Compressor(self.api, MAX_CONTEXT_MESSAGES)
         plan = compressor.plan(snapshot, force=force)
         logger.debug("Trim: plan: %s", plan)
         if plan.reason == "none" or not plan.compress:
@@ -443,14 +502,14 @@ class LLMAgent:
             "content": f"Historical context summary - not a new response: {summary}",
         }
 
-        new_tail = messages[anchor:]
-
+        # compressor.plan() already returned the full tail in plan.keep
+        # (it operates on `snapshot`, which is everything after the protected
+        # prefix), so there is nothing left to splice in here.
         new_messages = [
             messages[0],
             messages[1],
             summary_msg,
             *plan.keep,
-            *new_tail
         ]
 
         return {

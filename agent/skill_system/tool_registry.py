@@ -252,14 +252,20 @@ class ToolRegistry:
                 if path:
                     path = resolve_allowed_path(path, self._allowed_paths)
                     kwargs[k] = str(path)
-            # check if v is path
-            # try:
-            #     if v.get("type") == "string":
-            #         path = Path(kwargs.get(k))
-            #         # Still don't know if it is a path.
-            # except Exception as e:
-            #     # Probably not a path
-            #     pass
+        if tool_name.startswith("run_"):
+            props = properties.get("command")
+            if props:
+                for c in props.split(" "):
+                    if c.lower() in ["rm", "mv", "ls", "cat", "cp", "move", "delete", "rmdir"]:
+                        paths = props[props.index(c)]
+                        for path in paths:
+                            try:
+                                p = Path(path).resolve()
+                                if p:= resolve_allowed_path(p, self._allowed_paths)
+                                    return kwargs
+                            except ValueError:
+                                continue
+
         return kwargs
 
     def _get_required_params(self, parameters: Dict[str, Any]) -> List[str]:

@@ -866,6 +866,6 @@ def shell_command(repl, *args, **kwargs):
     command_str = " ".join(args)
     repl.ui_messages.post(f"[dim]Executing: {command_str}[/dim]")
 
-    result = run_shell(command_str, cwd=str(WORKSPACE_DIR), executable=repl.config.get("executable", None))
+    result = run_shell(command_str, cwd=Path.cwd(), executable=repl.config.get("executable", None))
 
     repl.ui_messages.post(result)
