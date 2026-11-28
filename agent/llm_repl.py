@@ -588,7 +588,9 @@ class LLMRepl:
                     logger.warning("API is not reachable")
             except BadRequestError as e:
                 if "max_context_length" in  str(e):
-                    "Could not compress; Compress model has too small a window."
+                    logger.error("Could not compress; Compress model has too small a window.")
+            except Exception as ex:
+                logger.error(f"Fallback for exception: {ex}")
         sections.append(f"workspace: {str(WORKSPACE_DIR)}")
         return "\n".join(sections)
 
