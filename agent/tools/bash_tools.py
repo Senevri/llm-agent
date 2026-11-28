@@ -173,7 +173,7 @@ def run_command(
             cwd=str(cwd)
         )
 
-        return _format_subprocess_result(result)
+        return f"> {' '.join(command)}\n" + _format_subprocess_result(result)
 
     except subprocess.TimeoutExpired:
         return "Error: Command timed out."
