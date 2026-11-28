@@ -787,7 +787,7 @@ def role_command(repl, *args, **kwargs):
     else:
         repl.prompt_gen.reload_profiles()
         roles = repl.prompt_gen.get_role_names()
-        roles_str = (" Available llm roles: \n""\n - ".join(roles))
+        roles_str = " Available llm roles: \n" + "\n - ".join(roles)
         repl.ui_messages.post(f"{roles_str}")
 
 def model_command(repl, *args, **kwargs):
@@ -798,6 +798,8 @@ def model_command(repl, *args, **kwargs):
         return
     repl.api.model = repl.api.find_model(args[0].strip())
     repl.model = repl.api.model or args[0].strip()
+    repl.api.endpoint.model = repl.model
+    repl.api.update_context_limit(repl.api.endpoint._discover_ctx())
 
     repl.ui_messages.post(f"[yellow]Model switched to: {repl.model}[/yellow]")
 

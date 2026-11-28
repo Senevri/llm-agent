@@ -7,7 +7,7 @@ model = "koboldcpp/LFM3-1.7B-Q8_0.gguf"
 _endpoint = BACKEND_MAP["aihorde"]()
 _endpoint.model = model
 
-print(discover_context_window(_endpoint.base_url, model=_endpoint.model, default=-1, backend="aihorde"))
+print(discover_context_window(_endpoint.base_url, model=_endpoint.model, default=-1, backend="openai"))
 print(_endpoint._discover_ctx())
 exit(0)
 client, model = _endpoint.get_client()
