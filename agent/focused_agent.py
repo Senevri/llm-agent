@@ -112,7 +112,7 @@ if __name__ == "__main__":
     import argparse
     from pathlib import Path
 
-    sys.path.append(Path(__file__).parent.parent.as_posix())
+    sys.path.insert(0, Path(__file__).parent.parent.as_posix())
 
     from dotenv import load_dotenv
     load_dotenv()

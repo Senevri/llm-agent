@@ -29,7 +29,7 @@ load_dotenv()
 
 SCRIPT_DIR = Path(__file__).parent
 if SCRIPT_DIR not in sys.path:
-    sys.path.append(str(SCRIPT_DIR))
+    sys.path.insert(0, str(SCRIPT_DIR))
 
 try:
     from rich.table import Table

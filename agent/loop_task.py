@@ -17,7 +17,7 @@ try:
     from agent_dispatcher import AgentDispatcher, Status as AgentStatus
 except ImportError:
     if Path.cwd() not in sys.path:
-        sys.path.append(str(Path.cwd()))
+        sys.path.insert(0, str(Path.cwd()))
     from agent_dispatcher import AgentDispatcher, Status as AgentStatus
 
 

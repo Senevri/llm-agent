@@ -34,7 +34,7 @@ class Compressor:
         limit = self.api.context_limit or 8192
         messages = normalize_messages(messages, self.api.backend)
 
-        if not force and usage_pct < 80:
+        if not force and usage_pct < self.compress_threshold:
             return TrimPlan(keep=list(messages), compress=[], reason="none")
         if not messages:
             return TrimPlan(keep=[], compress=[], reason="none")
@@ -77,7 +77,10 @@ class Compressor:
         while i < len(keep):
             m = keep[i]
             if _role(m) == "assistant" and m.get("tool_calls"):
-                needed = {tc["id"] for tc in m["tool_calls"]}
+                needed = {
+                    tc["id"] if isinstance(tc, dict) else tc.id
+                    for tc in m["tool_calls"]
+                }
                 j = i + 1
                 seen = set()
                 while j < len(keep) and _role(keep[j]) == "tool":

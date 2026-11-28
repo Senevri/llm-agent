@@ -11,16 +11,13 @@ import platform
 from pathlib import Path
 SOURCE_DIR = Path(__file__).resolve().parent.parent.resolve()
 if SOURCE_DIR not in sys.path or Path("/agent") not in sys.path:
-    sys.path.append(str(SOURCE_DIR))
+    sys.path.insert(0, str(SOURCE_DIR))
 
 from tools import WORKSPACE_DIR
 
-try:
-    from tools.bash_tools import run_bash
-    from tools.web_search import create_web_search_tool, search_internet_sync
-except ImportError:
-    from bash_tools import run_bash
-    from web_search import create_web_search_tool, search_internet_sync
+from tools.bash_tools import run_bash
+from tools.web_search import create_web_search_tool, search_internet_sync
+
 from mediawikiapi import MediaWikiAPI, WikipediaPage
 
 

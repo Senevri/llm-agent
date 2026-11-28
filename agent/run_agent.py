@@ -25,7 +25,7 @@ import sys
 
 # Fix the import issue for skill_system internal imports
 if Path(__file__).parent not in sys.path:
-    sys.path.append(str(Path(__file__).parent))
+    sys.path.insert(0, str(Path(__file__).parent))
 
 from openai_error_handling import classify_api_error, Action
 from llm_utils import estimate_tokens, normalize_messages, UsageTracker
@@ -72,7 +72,7 @@ def main(args):
             # if config_data.get("project") != args.project:
             #     logger.warning(f"Project mismatch: {config_data.get('project')} vs {args.project}")
             for key in ["role", "system_prompt", "user_prompt", "backend", "model", "port", "max_turns", "context_limit", "task"]:
-                if key in config_data:
+                if key in config_data and not getattr(args, key):
                     setattr(args, key, config_data[key])
 
 
@@ -101,7 +101,9 @@ def main(args):
 
     api = LLMBackend(backend=args.backend)
     if args.model:
+        logger.info(f"Looking for {args.model}")
         api.model = api.find_model(args.model)
+        logger.info(api.model)
 
     if args.context_limit:
         api.update_context_limit(args.context_limit)
@@ -234,7 +236,8 @@ if not os.getenv("ALLOWED_PATHS"):
     if conf_path.is_file():
         with open(conf_path, "r", encoding="utf-8") as f:
             conf = yaml.safe_load(f)
-        logger.info(conf)
+        print(conf) # NO LOGGER I HATE IT HERE
+        # AND NO YOU DON'T GET TO REMOVE MY 'unprofessional' COMMENTS I OWN THIS CODEBASE.
         os.environ["ALLOWED_PATHS"] = ",".join(conf.get("allowed_paths",[]))
     else:
         os.environ["ALLOWED_PATHS"] = str(Path.cwd().resolve())
@@ -267,10 +270,11 @@ class LLMAgent:
             self.logger = logger
         self.recent_calls = deque(maxlen=6)
 
-    def run_turns (self, messages: list, **kwargs):
+
+    def run_turns(self, messages: list, **kwargs):
+        kwargs.setdefault("max_turns", self.max_turns)
+        kwargs.setdefault("sleep_time", self.sleep_time)
         return self._run_turns(self.client, self.api, messages, **kwargs)
-
-
 
 
     def check_tool_call(self, name, arguments):
@@ -282,7 +286,6 @@ class LLMAgent:
                     "Do not repeat this call. Use a different approach or answer "
                     "from the evidence already gathered.")
         return True, None
-
 
 
     def _run_turns(self,
@@ -349,7 +352,6 @@ class LLMAgent:
             logger.debug("tools(%s) count=%d names=%s",
                          tool_choice, len(tools), [s["function"]["name"] for s in tools]
                          )
-
 
             try:
                 response = client.chat.completions.create(
@@ -447,7 +449,9 @@ class LLMAgent:
                         logger.info("Tool %s output: %s...", func_name, result)
 
                     except Exception as e:
+                        logger.debug("DEBUG: %s", tool_call.function.arguments)
                         logger.exception("Tool %s failed \n %s", func_name, pformat(tool_args))
+
                         result = f"Error executing tool {func_name}: {e}"
 
                     messages.append({
@@ -516,7 +520,6 @@ class LLMAgent:
             "messages": new_messages,
             "removed_sections": plan.compress
             }
-
 
 
 if __name__ == "__main__":

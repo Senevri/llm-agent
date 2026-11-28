@@ -245,26 +245,31 @@ class ToolRegistry:
         if tool_name in self._disabled_tools:
             raise ToolPolicyError(f"Error: Tool '{tool_name}' is disabled.")
         # Check allowed paths
-        for k, v in tool.parameters.get("properties", {}).items():
+        properties = tool.parameters.get("properties", {})
+        for k, v in properties.items():
             if (k in ["path", "cwd"]
                 or "path" in k):
                 path = kwargs.get(k)
                 if path:
                     path = resolve_allowed_path(path, self._allowed_paths)
                     kwargs[k] = str(path)
-        if tool_name.startswith("run_"):
-            props = properties.get("command")
-            if props:
-                for c in props.split(" "):
-                    if c.lower() in ["rm", "mv", "ls", "cat", "cp", "move", "delete", "rmdir"]:
-                        paths = props[props.index(c)]
-                        for path in paths:
-                            try:
-                                p = Path(path).resolve()
-                                if p:= resolve_allowed_path(p, self._allowed_paths)
-                                    return kwargs
-                            except ValueError:
-                                continue
+        # if tool_name.startswith("run_"):
+        #     props = properties.get("command")
+        #     if props:
+        #         if isinstance(props, dict):
+        #             logger.debug(props)
+        #             return kwargs
+
+        #         for c in props.split(" "):
+        #             if c.lower() in ["rm", "mv", "ls", "cat", "cp", "move", "delete", "rmdir"]:
+        #                 paths = props[props.index(c)]
+        #                 for path in paths:
+        #                     try:
+        #                         p = Path(path).resolve()
+        #                         if p:= resolve_allowed_path(str(p), self._allowed_paths):
+        #                             return kwargs
+        #                     except ValueError:
+        #                         continue
 
         return kwargs
 
