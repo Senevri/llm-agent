@@ -6,9 +6,9 @@ from pathlib import Path
 # Add /agent to path to import harness components
 for path in ["/agent", "/workspace/agent_skills"]:
     if Path(path).exists() and path not in sys.path:
-        sys.path.append(path)
+        sys.path.insert(0, path)
     else:
-        sys.path.append(Path(__file__).parent.parent.as_posix())
+        sys.path.insert(0, Path(__file__).parent.parent.as_posix())
 
 SCRIPT_DIR = Path(__file__).parent.parent.resolve()
 

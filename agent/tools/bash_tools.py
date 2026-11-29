@@ -15,7 +15,7 @@ import shutil
 
 project_root = Path(__file__).parent.parent
 if project_root not in sys.path:
-    sys.path.append(str(project_root))
+    sys.path.insert(0, str(project_root))
 
 from tools import WORKSPACE_DIR
 import re
@@ -60,7 +60,7 @@ def find_shell():
         None,
     )
 
-def run_shell(command: str, executable=None, cwd=WORKSPACE_DIR) -> str:
+def run_shell(command: str, executable=None, cwd=Path.cwd()) -> str:
     executable = executable or find_shell()
 
     if not executable:
@@ -77,7 +77,7 @@ def run_shell(command: str, executable=None, cwd=WORKSPACE_DIR) -> str:
         executable=executable,
     )
 
-def run_cmd(command: str, executable=EXECUTABLE, cwd=str(WORKSPACE_DIR)) -> str:
+def run_cmd(command: str, executable=EXECUTABLE, cwd=Path.cwd()) -> str:
     return run_command(command, cwd=cwd)
 
 def find_bash():
@@ -93,12 +93,12 @@ def find_bash():
             return candidate
     return ""
 
-def run_bash(command: str, executable=EXECUTABLE, cwd=str(WORKSPACE_DIR)) -> str:
+def run_bash(command: str, executable=EXECUTABLE, cwd=Path.cwd()) -> str:
     if executable:
         return _run_bash(command, cwd=cwd, executable=executable)
     return run_command(command, cwd=cwd)  # Existing CMD fallback
 
-def _run_bash(command: str, cwd: Union[str, Path] = WORKSPACE_DIR, executable=None) -> str:
+def _run_bash(command: str, cwd: Union[str, Path] = Path.cwd(), executable=None) -> str:
     """Execute a bash command inside the container environment."""
     logger.info(f"Executing bash: {command}")
     bash = find_bash() or executable
@@ -134,7 +134,7 @@ def _format_subprocess_result(result: subprocess.CompletedProcess) -> str:
 
 def run_command(
         command: Union[str, List[str]],
-        cwd: Union[str, Path] = WORKSPACE_DIR,
+        cwd: Union[str, Path] = Path.cwd(),
         executable=None) -> str:
     try:
         if isinstance(command, str):
@@ -173,7 +173,7 @@ def run_command(
             cwd=str(cwd)
         )
 
-        return _format_subprocess_result(result)
+        return f"> {' '.join(command)}\n" + _format_subprocess_result(result)
 
     except subprocess.TimeoutExpired:
         return "Error: Command timed out."

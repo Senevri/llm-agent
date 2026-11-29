@@ -29,7 +29,7 @@ load_dotenv()
 
 SCRIPT_DIR = Path(__file__).parent
 if SCRIPT_DIR not in sys.path:
-    sys.path.append(str(SCRIPT_DIR))
+    sys.path.insert(0, str(SCRIPT_DIR))
 
 try:
     from rich.table import Table
@@ -324,9 +324,22 @@ def _set(root, path, value):
     else:
         parent[key] = value
 
+import json
+REPL_LOCALS = {
+    "Path": Path,
+    "os": os,
+    "sys": sys,
+    "json": json,
+    "re": re,
+    "inspect": inspect,
+}
+
 def _coerce(value):
     if not isinstance(value, str):
         return value
+    # Special handling
+    if value.startswith("eval(") and value.endswith(")"):
+        value = eval(value[5:-1], {"__builtins__": __builtins__}, REPL_LOCALS)
     if value.lower() in ("true", "false"):
         return value.lower() == "true"
     try:
@@ -853,6 +866,6 @@ def shell_command(repl, *args, **kwargs):
     command_str = " ".join(args)
     repl.ui_messages.post(f"[dim]Executing: {command_str}[/dim]")
 
-    result = run_shell(command_str, cwd=str(WORKSPACE_DIR), executable=repl.config.get("executable", None))
+    result = run_shell(command_str, cwd=Path.cwd(), executable=repl.config.get("executable", None))
 
     repl.ui_messages.post(result)

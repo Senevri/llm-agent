@@ -389,7 +389,7 @@ def main():
     project_root_dir = Path(__file__).resolve().parent.parent
 
     if project_root_dir not in sys.path:
-        sys.path.append(str(project_root_dir))
+        sys.path.insert(0, str(project_root_dir))
 
     #mux_session = tmux_create_session("test")
     tmux_session = _tmux_create_actual_session("agent-test-124", "timeout 30 & ", str(project_root_dir))

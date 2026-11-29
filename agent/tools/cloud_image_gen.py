@@ -12,7 +12,7 @@ from typing import Optional
 
 SOURCE_DIR = Path(__file__).resolve().parent.parent.resolve()
 if SOURCE_DIR not in sys.path or Path("/agent") not in sys.path:
-    sys.path.append(str(SOURCE_DIR))
+    sys.path.insert(0,str(SOURCE_DIR))
 
 from tools import WORKSPACE_DIR
 

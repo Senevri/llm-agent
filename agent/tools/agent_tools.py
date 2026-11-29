@@ -22,7 +22,7 @@ except ImportError:
     # Fallback if tools is not in the python path
     # In a real deployment, we'd ensure it's in the same directory or package
     if Path(__file__).parent.parent not in sys.path:
-        sys.path.append(str(Path(__file__).parent.parent))
+        sys.path.insert(0, str(Path(__file__).parent.parent))
 from tools import AGENT_DIR, TOOLS_DIR, WORKSPACE_DIR
 try:
     from tools.internet_tools import INTERNET_TOOL_MAP, INTERNET_TOOL_DEFINITION_MAP
@@ -367,9 +367,10 @@ def append_file(path: str, content: str) -> str:
 
 def write_or_append_file(path: str, content: str, mode: str = "a", message: str | None = None) -> str:
     path = _relative_paths_helper(path)
+    logger.info(f"Writing file to {path}")
     try:
-        if not Path(path).exists():
-            Path(path).mkdir(parents=True)
+        if not Path(path).parent.exists():
+            Path(path).parent.mkdir(parents=True)
         with open(path, mode, encoding="utf-8") as f:
             f.write(content)
         return message or f"Successfully wrote {len(content)} chars to {to_relative(path)}"
@@ -685,8 +686,14 @@ else:
 if __name__=="__main__":
     print(list_files("."))
     print(write_file("test.txt", "test"))
+    rtpath = "regression_test_folder/file.md"
+    print(write_file(rtpath, "You have no idea how bad it got"))
+    assert not Path(rtpath).is_dir()
+    print(run_bash(f"cat {rtpath}", cwd=Path.cwd()))
+    print(run_bash(f"rm   {rtpath}", cwd=Path.cwd()))
+    print(Path(rtpath).parent.unlink())
     print(read_file("test.txt"))
-    print(run_bash("rm ./test.txt"))
+    print(run_bash("rm ./test.txt", cwd=Path.cwd()))
     #print(json.dumps(TOOL_DEFINITIONS))
 # Moved test to tests; have not tested since.
 
