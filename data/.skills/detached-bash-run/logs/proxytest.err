@@ -1,0 +1,8 @@
+Traceback (most recent call last):
+  File "C:\Users\Esa\tekele\llm-rpg-utils\tests\test_chat_proxy_local.py", line 42, in <module>
+    st, r = call("POST", "/api/chat", body=msg, headers={"Content-Type":"application/json"})
+            ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Esa\tekele\llm-rpg-utils\tests\test_chat_proxy_local.py", line 25, in call
+    s.sendall(("\r\n".join(lines)).encode() + payload)
+               ~~~~~~~~~~~^^^^^^^
+TypeError: sequence item 3: expected str instance, tuple found
