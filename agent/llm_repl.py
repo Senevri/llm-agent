@@ -681,6 +681,17 @@ class LLMRepl:
             reasoning_effort=None,
             max_tokens=None
             ):
+        def find_nuls(value, path="request"):
+            if isinstance(value, str):
+                if "\x00" in value:
+                    print(f"NUL found in {path}: {value.index(chr(0))}")
+            elif isinstance(value, dict):
+                for key, item in value.items():
+                    find_nuls(item, f"{path}.{key}")
+            elif isinstance(value, (list, tuple)):
+                for i, item in enumerate(value):
+                    find_nuls(item, f"{path}[{i}]")
+        find_nuls([messages, tools, tool_choice])
         request_start_time = time.time()
         if self.backend == "mistral":
             if self.last_message_time and time.time() - self.last_message_time < 1:
