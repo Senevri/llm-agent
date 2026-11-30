@@ -18,6 +18,7 @@ if project_root not in sys.path:
     sys.path.insert(0, str(project_root))
 
 from tools import WORKSPACE_DIR
+from llm_utils import decode_output
 import re
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
@@ -119,7 +120,10 @@ SHELL_META_REGEX = re.compile(r'(&&|\|\||\||>|<|;)')
 def _format_subprocess_result(result: subprocess.CompletedProcess) -> str:
     """Helper to keep output formatting DRY (Don't Repeat Yourself)."""
     returncode_str = f"[exit={result.returncode}]"
-    output_tuple = (result.stdout or "", result.stderr or "")
+    output_tuple = (
+            decode_output(result.stdout or b""), 
+            decode_output(result.stderr or b"")
+            )
 
     if result.returncode != 0 and not any(output_tuple):
         return f"{returncode_str} (no output)"
@@ -168,7 +172,7 @@ def run_command(
             command,
             shell=False,  # CRITICAL: Keep this False for list execution
             capture_output=True,
-            text=True,
+            text=False,
             timeout=TOOL_TIMEOUT,
             cwd=str(cwd)
         )

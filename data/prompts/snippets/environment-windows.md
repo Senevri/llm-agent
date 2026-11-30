@@ -1,7 +1,7 @@
 # Environment
 - run_bash operates probably in cmd;
 - not running on /workspace, so use relative paths.
-- installed cli tools: git, curl, wget, awk, sed, rg(ripgrep), jq, tree, less, file,
+- installed cli tools: git, curl, wget, awk, sed, rg(ripgrep), jq, fzf, less, file,
   vi and more
 - You are restricted to set directories; Typically current working directory.
 - Never hardcode `localhost` or `127.0.0.1` in generated code. The host may be

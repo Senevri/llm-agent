@@ -23,6 +23,11 @@ except ImportError:
     def estimate_tokens(messages: list) -> int:
         return sum(size_bytes(m) for m in messages) // 4
 
+def decode_output(data: bytes) -> str:
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return data.decode("utf-16", errors="replace")
+    return data.decode("utf-8", errors="replace")
+
 def _role(m: Any) -> str:
     if isinstance(m, dict):
         return str(m.get("role", ""))
