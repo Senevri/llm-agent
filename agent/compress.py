@@ -211,6 +211,7 @@ class Compressor:
             if "request exceeds the context window:" in str(e):
                 try:
                     content = self.fast_llm_complete(sections, max_tokens=max_tokens)
+                    return content.strip()
                 except Exception as e:
                     logger.error(f"Secondary attempt failed too, {e}")
 
