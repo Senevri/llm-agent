@@ -43,6 +43,12 @@ def _relative_paths_helper(path: str) -> str:
         path = str(Path(path).resolve())
     return path
 
+def clean_text(content, msg):
+    if "\0" in content:
+        logger.debug("NUL!, %s", msg)
+        return content.replace("\0", "<NUL>")
+    return content
+            
 
 def normalize_messages( messages, provider):
     normalized = []
@@ -53,6 +59,21 @@ def normalize_messages( messages, provider):
         if provider == "mistral":
             msg.pop("reasoning_content", None)
 
+
+        if content:=msg.get("content"):
+            if isinstance(content, str):
+                content = clean_text(content, msg)
+            elif isinstance(content, list):
+                content = [
+                    {**part, "text": clean_text(part["text"])}
+                    if (
+                        isinstance(part, dict)
+                        and isinstance(part.get("text"), str)
+                        )
+                    else part
+                    for part in content
+                ]                                                                                                    
+            msg["content"] = content
         normalized.append(msg)
 
     return normalized
