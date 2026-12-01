@@ -42,7 +42,7 @@ import sys
 import json
 import argparse
 import logging
-import httpx
+import httpx2
 from pathlib import Path
 from typing import Dict, List, Optional, Any
 from dataclasses import dataclass, field
@@ -175,9 +175,9 @@ class KEVClassifier:
         self._kev_client = None
         self._llm_client = None
 
-    def _get_kev_client(self) -> httpx.Client:
+    def _get_kev_client(self) -> httpx2.Client:
         if self._kev_client is None:
-            self._kev_client = httpx.Client(
+            self._kev_client = httpx2.Client(
                 base_url=self.base_url,
                 headers={"Authorization": f"Bearer {self.api_key}"},
                 timeout=30.0,
@@ -201,13 +201,17 @@ class KEVClassifier:
             try:
                 return self._classify_with_kev(user_prompt)
             except Exception as e:
+                logger.exception(e)
+                exit(1)
                 logger.warning(f"KEV classification failed, falling back to LLM: {e}")
+
 
         # Fallback to regular LLM classification
         return self._classify_with_llm(user_prompt)
 
     def _classify_with_kev(self, user_prompt: str) -> ClassificationResult:
         """Classify using KEV decision model via /v1/systemone endpoint."""
+        logger.debug("Classify with kev, %s", "|".join((self.base_url, user_prompt, self.api_key )))
         client = self._get_kev_client()
 
         # Build KEV decision request - use choice for task_type, score for confidence
@@ -236,7 +240,7 @@ class KEVClassifier:
             }
         }
 
-        response = client.post("/systemone", json=request)
+        response =client.post("/systemone", json=request)
         response.raise_for_status()
         result = response.json()
         logger.debug(f"KEV response: {json.dumps(result, indent=2)}")
@@ -266,7 +270,7 @@ class KEVClassifier:
 
         return ClassificationResult(
             task_type=task_type,
-            confidence=confidence,
+            confidence=confidence_confidence,
             reasoning=reasoning,
             sub_categories=[],
             metadata={
@@ -350,7 +354,7 @@ def main():
     parser = argparse.ArgumentParser(description="KEV Test - Prompt Classification for Task Routing")
     parser.add_argument("prompt", nargs="?", help="User prompt to classify")
     parser.add_argument("--base-url", default=os.getenv("OPENAI_BASE_URL", "http://127.0.0.1:8080/v1"), help="Base URL for KEV API")
-    parser.add_argument("--model", default=os.getenv("LLM_REPL_MODEL", "typesafe-jev-1.13.0"), help="KEV model name (as known by server)")
+    parser.add_argument("--model", default=os.getenv("LLM_REPL_MODEL", 'turintech/Kev-0.8B-Artemis-GGUF:Q6_K'), help="KEV model name (as known by server)")
     parser.add_argument("--api-key", default=os.getenv("LLM_REPL_API_KEY", "00000000"), help="API key")
     parser.add_argument("--batch", action="store_true", help="Read prompts from stdin (one per line)")
     parser.add_argument("--json", action="store_true", help="Output as JSON")

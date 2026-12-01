@@ -8,3 +8,7 @@ archives/
 workspace/
 repl_messages/
 data/
+llm_repl.yaml
+.llm*.json
+.repl_history
+
