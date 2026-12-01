@@ -95,7 +95,7 @@ class Compressor:
                 i = j
             else:
                 out.append(m); i += 1
-        return out, []
+        return [], keep
 
     def truncate_tool_results(self, t_id, messages, max_tool_results, tool_logger):
         # generate hash
@@ -207,15 +207,15 @@ class Compressor:
         try:
             content = self.ai_compress(sections,
                                        max_tokens=max_tokens)
-        except Exception as e:
-            if "request exceeds the context window:" in str(e):
-                try:
-                    content = self.fast_llm_complete(sections, max_tokens=max_tokens)
-                    return content.strip()
-                except Exception as e:
-                    logger.error(f"Secondary attempt failed too, {e}")
-
-            logger.error("Trim summarizer failed: %s", e)
+        except Exception as ex:
+            if "request exceeds the context window:" not in str(ex):
+                logger.error("Trim summarizer failed: %s", ex)
+                return None
+            try:
+                content = self.fast_llm_complete(sections, max_tokens=max_tokens)
+                return content.strip()
+            except Exception as e:
+                logger.error(f"Secondary attempt failed too, {e}")
             return None
         if not isinstance(content, str) or not content.strip():
             return None

@@ -691,7 +691,7 @@ if __name__=="__main__":
     assert not Path(rtpath).is_dir()
     print(run_bash(f"cat {rtpath}", cwd=Path.cwd()))
     print(run_bash(f"rm   {rtpath}", cwd=Path.cwd()))
-    print(Path(rtpath).parent.unlink())
+    print(Path(rtpath).parent.rmdir())
     print(read_file("test.txt"))
     print(run_bash("rm ./test.txt", cwd=Path.cwd()))
     #print(json.dumps(TOOL_DEFINITIONS))

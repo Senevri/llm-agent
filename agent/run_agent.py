@@ -167,6 +167,8 @@ def main(args):
 
     if api.backend == "mistral":
         assert api.endpoint
+        assert os.getenv("MISTRAL_API_KEY")
+        #print ("FUCKING SANITY SCHECK")
         #debugging
         logger.debug("Rate limited: {} endpoint limits: {}".format(
             api.usage.rate_limited(),
@@ -335,7 +337,7 @@ class LLMAgent:
                 start_time = time.time()
                 while api.usage.remaining_tpm < estimate_tokens(messages):
                     if api.usage.remaining_rps < self.sleep_time:
-                        logger.debug(f"Remaining RPS {api.usage.remaining_rps} < sleep time {self.sleep_time}")
+                        logger.debug(f"Remaining TPM {api.usage.remaining_tpm} < spent tokens {estimate_tokens(messages)}")
                     logger.warning(f"Rate limited: sleeping for {self.sleep_time} seconds")
                     if rate_limit_counter >= self.sleep_time:
                         self.sleep_time = min(self.sleep_time + 1, self.max_wait_time)
@@ -420,13 +422,14 @@ class LLMAgent:
                 continue
 
             empty_streak = 0
-            messages.append(msg)
+            messages.append(msg.model_dump(exclude_none=True))
             if msg.content:
                 logger.info(msg.content)
             if msg.tool_calls:
                 for tool_call in msg.tool_calls:
                     # TODO: refactor
                     func_name = tool_call.function.name
+                    tool_args = None
                     try:
                         tool_args = json.loads(tool_call.function.arguments)
                         tool_check = self.check_tool_call(func_name, tool_args)
@@ -434,6 +437,10 @@ class LLMAgent:
                             logger.error(tool_check[1])
                             result = tool_check[1]
                         else:
+                            logger.debug(
+                                "DISPATCH id=%s name=%s args=%r",
+                                tool_call.id, func_name, tool_args
+                            )
                             result = tool_registry.execute(func_name, **tool_args)
 
                         if result is None:
@@ -450,7 +457,7 @@ class LLMAgent:
 
                     except Exception as e:
                         logger.debug("DEBUG: %s", tool_call.function.arguments)
-                        logger.exception("Tool %s failed \n %s", func_name, pformat(tool_args))
+                        logger.exception("Tool %s failed \n %s", func_name, pformat(tool_call.function.arguments))
 
                         result = f"Error executing tool {func_name}: {e}"
 
@@ -460,6 +467,7 @@ class LLMAgent:
                         "name": func_name,
                         "content": result
                     })
+                    func_name = ""
 
                 # Mid-turn emergency trim: a tool result can push us past 90%
                 # between the last successful request and the next one. Trim
@@ -491,7 +499,7 @@ class LLMAgent:
 
         compressor = Compressor(self.api, MAX_CONTEXT_MESSAGES)
         plan = compressor.plan(snapshot, force=force)
-        logger.debug("Trim: plan: %s", plan)
+        logger.debug("Trim: plan: %s", str(plan)[:500])
         if plan.reason == "none" or not plan.compress:
             logger.debug("Trim: no action (%s)", plan.reason)
             return {"messages": messages, "removed_sections": []}
@@ -542,7 +550,6 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     logger = setup_logging("RunAgent", prefix="", level=args.log_level, colors=True)
-
     main(args)
 else:
     logger = setup_logging("LLM_Agent", prefix="", level=os.getenv("AGENT_LOG_LEVEL", DEFAULT_LOG_LEVEL))

@@ -134,6 +134,9 @@ class UsageTracker:
         while self._window and self._window[0][0] < cutoff:
             self._window.popleft()
 
+        if len(self.per_turn) > self.max_history:
+            self.per_turn = self.per_turn[-self.max_history:]
+
     def record(self, usage, turn: int | None = None) -> None:
         if usage is None:
             return
@@ -152,6 +155,8 @@ class UsageTracker:
         self.per_turn.append({"turn": turn, "prompt": p, "completion": c, "ts": now})
         self._window.append((now, p, c))
         self._prune(now)
+
+
 
     # ---- context window (unchanged semantics) ----
     @property
@@ -222,17 +227,24 @@ class UsageTracker:
         })
 
     def rate_limited(self) -> bool:
+        # TESTS IF RATE LIMITS EXIST. YOU
         limits_configured = (
             bool(self.tokens_per_minute)
             or bool(self.requests_per_second)
         )
+
+        return limits_configured
+
+    def limit_reached(self) -> bool:
 
         limit_reached = (
             self.remaining_tpm == 0
             or self.remaining_rps == 0
         )
 
-        return limits_configured and limit_reached
+        return self.rate_limited() and limit_reached
+
+
     def summary(self) -> str:
         return (
             f"calls={self.calls} "
