@@ -167,6 +167,18 @@ class OllamaCloudEndpoint(APIEndpoint):
             logger.error(f"Failed to retrieve Ollama Cloud models: {e}")
             return []
 
+    def _discover_ctx(self) -> int:
+        # TODO: This is unchecked code; Ollama Cloud may not have a /props endpoint.
+        # If it does, this is fine; if not, we should handle it gracefully.
+        try:
+            r = httpx2.get(f"{self.base_url}/props",
+                           headers={"Authorization": f"Bearer {self.api_key}"}, timeout=10)
+            r.raise_for_status()
+            return r.json().get("default_generation_settings", {}).get("n_ctx", 32768)
+        except Exception as e:
+            logger.error(f"Failed to retrieve Ollama Cloud context size: {e}")
+            return 32768  # Sensible default fallback
+
     def get_client(self) -> tuple[OpenAI, str]:
         logger.info(f"Ollama Cloud model resolved to: {self.model}")
         return OpenAI(base_url=self.base_url, api_key=self.api_key), self.model

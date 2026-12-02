@@ -68,6 +68,11 @@ def main():
     task_name = "compress"
     backend = router.get_task_backend(task_name)
     print(f"Task '{task_name}' is assigned to backend '{backend.backend}' with model '{backend.model}'")
+    response = router.create("compress", messages=[{"role": "user", "content": "Hello, world!"}],
+                             reasoning_effort="none", temperature=0.5, max_tokens=100)
+    print(response)
+    print(response.choices[0].message.content)
+
 
 
 if __name__ == "__main__":

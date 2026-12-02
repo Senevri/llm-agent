@@ -315,7 +315,6 @@ class LLMRepl:
         self.logger = logger
         self.ui_messages = UIMessageQueue()
         self.aliases = {}
-        self.taskrouter = TaskRouter()
 
         with _active_repls_lock:
             _active_repls += 1
@@ -371,7 +370,9 @@ class LLMRepl:
         # Tool pipeline collaborator (Steps 2-4 extraction); methods below are shims.
         self._tool_runner = ToolRunner(self, self.ui_messages.post)
 
-
+        # fallback values
+        t_bke = self.api.backend if self.api else None
+        self.taskrouter = TaskRouter(t_bke, self.model)
 
         with self._state_lock:
             self.system_prompt = self._build_system_prompt()
@@ -509,9 +510,10 @@ class LLMRepl:
             self.messages.append(
                 {"role": "system", "content": "System is shutting down. Save memories, plans and notes NOW."}
             )
-            self._request_chat_completion(self.messages, tools=self.tool_schemas, tool_choice="auto", temperature=0.2)
+            # self._request_chat_completion(self.messages, tools=self.tool_schemas, tool_choice="auto", temperature=0.2)
+            self.taskrouter.create("memory", messages=self.messages, tools=self.tool_schemas, tool_choice="auto", temperature=0.2)
         except Exception as e:
-            logger.error("Memory didn't work")
+            logger.error("Memory didn't work: %s", e)
         try:
             save_config(self)
         except Exception as e:
@@ -1447,7 +1449,7 @@ class LLMRepl:
                     (
                         "You are a helpful assistant that outputs ONLY valid JSON representing the user profile. "
                     )},
-                    {"role": "user", "content": prompt}],
+                    {"role": "user", "content": prompt}]
 
             if not self.taskrouter:
                 response = self._request_chat_completion(
@@ -1459,13 +1461,18 @@ class LLMRepl:
                     max_tokens=2000
                 )
             else:
-                response = self.taskrouter.create(
-                    "profile_worker",
-                    messages=messages,
-                    temperature=0.1,
-                    reasoning_effort="none",
-                    max_tokens=2000
-                )
+                for i in range(3):
+                    try:
+                        response = self.taskrouter.create(
+                            "profile_worker",
+                            messages=messages,
+                            temperature=0.1,
+                            reasoning_effort="none",
+                            max_tokens=2000
+                        )
+                        break
+                    except Exception as e:
+                        logger.warning(f"Profile worker request failed (attempt {i+1}/3): {e}")
 
             content = response.choices[0].message.content
 

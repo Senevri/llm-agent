@@ -25,11 +25,11 @@ def _model_name(m):
         return m.get("id") or m.get("name") or m.get("model") or str(m)
     return str(m)
 
-def _list_backend(fetch):
+def _list_backend(fetch, filter=None):
     data = fetch()
     if "error" in data:
         return [f"Error: {data['error']}"]
-    return [_model_name(m) for m in data.get("models", [])]
+    return [_model_name(m) for m in data.get("models", []) if not filter or filter in _model_name(m)]
 
 
 def get_ollama_models() -> dict:
@@ -170,7 +170,7 @@ def get_openrouter_models(api_key=None) -> dict:
 
 
 def list_openrouter_models():
-    return _list_backend(get_openrouter_models)
+    return _list_backend(get_openrouter_models, filter=":free")
 
 def get_all_models():
     return {name: fn() for name, fn in MODEL_CATALOGS.items()}
