@@ -18,5 +18,6 @@ dependencies = [
     "pyyaml",
     "requests>=2.34.2",
     "rich>=15.0.0",
+    "setuptools",
     "trafilatura>=2.4.0",
 ]
