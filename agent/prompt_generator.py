@@ -35,7 +35,7 @@ def find_prompt_dir(paths:Optional[List[Path]] = None) -> Path:
             if path.is_dir():
                 if path / "profiles.yaml" in path.iterdir():
                     PROMPT_DIR = path
-                break
+                    break
 
         if not PROMPT_DIR.is_dir():
             path = _discover_candidate_dir(Path.cwd(), Path("prompts"))

@@ -120,7 +120,7 @@ class ToolRunner:
 
         for tc in tool_calls:
             name = getattr(tc.function, "name", "")
-
+            args = {"state":"not loaded"}
             try:
                 args = json.loads(tc.function.arguments or "{}")
                 if not isinstance(args, dict):

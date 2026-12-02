@@ -95,7 +95,7 @@ class Compressor:
                         seen.add(tool_id)
                     nxt += 1
 
-                if nxt - 1 == len(seen):
+                if seen == needed:
                     # The walk halted before consuming a tool msg (or hit n),
                     # so the group is fully joined (possibly ahead of nxt);
                     # any split >= nxt keeps it intact -> step past it.
@@ -270,7 +270,7 @@ class Compressor:
             {"role": "user", "content": "\n\n".join(sections)}]
 
         # ai_compress(): actually bound the response
-        response = self.taskrouter.create(
+        response = self.router.create(
             "compress",
             messages=normalize_messages(task_message, self.api.backend),
             # max_tokens=max_tokens,

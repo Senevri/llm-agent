@@ -1451,16 +1451,8 @@ class LLMRepl:
                     )},
                     {"role": "user", "content": prompt}]
 
-            if not self.taskrouter:
-                response = self._request_chat_completion(
-                    messages=messages,
-                    # tools = [], # No tools
-                    # tool_choice="auto",
-                    temperature=0.1,
-                    reasoning_effort="none",
-                    max_tokens=2000
-                )
-            else:
+            response = None
+            if self.taskrouter:
                 for i in range(3):
                     try:
                         response = self.taskrouter.create(
@@ -1473,6 +1465,15 @@ class LLMRepl:
                         break
                     except Exception as e:
                         logger.warning(f"Profile worker request failed (attempt {i+1}/3): {e}")
+            if not response:
+                response = self._request_chat_completion(
+                    messages=messages,
+                    # tools = [], # No tools
+                    # tool_choice="auto",
+                    temperature=0.1,
+                    reasoning_effort="none",
+                    max_tokens=2000
+                )
 
             content = response.choices[0].message.content
 
