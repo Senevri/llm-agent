@@ -7,6 +7,7 @@ from custom_logger import setup_logging
 from prompt_generator import PromptGenerator, find_prompt_dir
 import secrets
 from pprint import pformat
+from llm_taskrouter import TaskRouter
 
 
 logger = setup_logging("Compressor", colors=True, level="WARNING")
@@ -28,6 +29,7 @@ class Compressor:
         self.emergency_threshold = emergency_threshold
         self.max_context_messages = max_context_messages
         self.prompt_gen = PromptGenerator(prompts_dir=str(PROMPT_DIR))
+        self.router = TaskRouter()
 
 
     def plan(self, messages, force=False) -> TrimPlan:
@@ -268,8 +270,8 @@ class Compressor:
             {"role": "user", "content": "\n\n".join(sections)}]
 
         # ai_compress(): actually bound the response
-        response = self.api.client.chat.completions.create(
-            model=self.api.model,
+        response = self.taskrouter.create(
+            "compress",
             messages=normalize_messages(task_message, self.api.backend),
             # max_tokens=max_tokens,
             )

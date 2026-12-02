@@ -38,7 +38,7 @@ from job_manager import JobManager
 
 from uimessage import UIMessageQueue
 #from requests.exceptions import HTTPError
-
+from timeit import default_timer as timer
 
 logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("httpx2").setLevel(logging.WARNING)
@@ -96,6 +96,7 @@ _load_dotenv()
 # --- Setup Logging (Unified & Thread-Safe) ------------------------------------
 from custom_logger import setup_logging
 from chat_helpers import request_chat_completion, ToolRunner
+from llm_taskrouter import TaskRouter
 
 # 1. Initialize the robust wrapped logger (handles file + basic stream)
 logger = setup_logging(
@@ -314,6 +315,7 @@ class LLMRepl:
         self.logger = logger
         self.ui_messages = UIMessageQueue()
         self.aliases = {}
+        self.taskrouter = TaskRouter()
 
         with _active_repls_lock:
             _active_repls += 1
@@ -1441,18 +1443,30 @@ class LLMRepl:
                 logger.error("Profile update prompt is empty after substitution!")
                 return
 
-            response = self._request_chat_completion(
-                [{"role": "system", "content":
-                  (
-                      "You are a helpful assistant that outputs ONLY valid JSON representing the user profile. "
-                   )},
-                 {"role": "user", "content": prompt}],
-                # tools = [], # No tools
-                # tool_choice="auto",
-                temperature=0.1,
-                reasoning_effort="none",
-                max_tokens=2000
-            )
+            messages = [{"role": "system", "content":
+                    (
+                        "You are a helpful assistant that outputs ONLY valid JSON representing the user profile. "
+                    )},
+                    {"role": "user", "content": prompt}],
+
+            if not self.taskrouter:
+                response = self._request_chat_completion(
+                    messages=messages,
+                    # tools = [], # No tools
+                    # tool_choice="auto",
+                    temperature=0.1,
+                    reasoning_effort="none",
+                    max_tokens=2000
+                )
+            else:
+                response = self.taskrouter.create(
+                    "profile_worker",
+                    messages=messages,
+                    temperature=0.1,
+                    reasoning_effort="none",
+                    max_tokens=2000
+                )
+
             content = response.choices[0].message.content
 
             # DEBUG: See what the LLM actually returned
