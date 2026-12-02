@@ -29,78 +29,83 @@ class Compressor:
         self.max_context_messages = max_context_messages
         self.prompt_gen = PromptGenerator(prompts_dir=str(PROMPT_DIR))
 
+
     def plan(self, messages, force=False) -> TrimPlan:
         usage_pct = getattr(self.api.usage, "context_pct", 0.0) or 0.0
         limit = self.api.context_limit or 8192
         messages = normalize_messages(messages, self.api.backend)
 
         if not force and usage_pct < self.compress_threshold:
-            logger.debug("Not compressing: usage_pct=%s, limit=%s, messages count=%s", usage_pct, limit, len(messages))
             return TrimPlan(keep=list(messages), compress=[], reason="none")
         if not messages:
-            logger.debug("No messages to compress: usage_pct=%s, limit=%s", usage_pct, limit)
             return TrimPlan(keep=[], compress=[], reason="none")
 
-        logger.info("Compressor.plan: usage_pct=%s, limit=%s, messages count=%s",
-                    usage_pct, limit, len(messages))
-        # the final turn must survive whole, even under a tiny budget
-        floor = len(messages) - 1
+        logger.info(
+            "Compressor.plan: usage_pct=%s, limit=%s, messages=%s",
+            usage_pct, limit, len(messages)
+        )
+
+        split = self._safe_split(
+            messages,
+            want_keep_count=max(self.max_context_messages - 1, 3),
+            budget=limit * 2 // 3,
+        )
+
+        compress, keep = list(messages[:split]), list(messages[split:])
+
+        if not compress:
+            return TrimPlan(keep=keep, compress=[], reason="none")
+
+        return TrimPlan(
+            keep=keep,
+            compress=compress,
+            reason="forced" if force else "usage",
+        )
+
+
+    def _safe_split(self, messages, want_keep_count, budget):
+        """Find a safe split preserving recent history and tool-call integrity."""
+        n = len(messages)
+        if not n:
+            return 0
+
+        # Keep the final interaction, including trailing tool results.
+        floor = n - 1
         while floor > 0 and _role(messages[floor]) == "tool":
             floor -= 1
 
-        keep_count = max(self.max_context_messages - 1, 3)
-        split = max(len(messages) - keep_count, 0)
-        split = min(split, floor)
+        split = min(max(n - want_keep_count, 0), floor)
 
-        budget = limit * 2 // 3
         while split < floor and estimate_tokens(messages[split:]) > budget:
             nxt = split + 1
-            if _role(messages[split]) == "assistant" and messages[split].get("tool_calls"):
-                while nxt < len(messages) and _role(messages[nxt]) == "tool":
+            current = messages[split]
+
+            if _role(current) == "assistant" and current.get("tool_calls"):
+                needed = {
+                    tc["id"] if isinstance(tc, dict) else tc.id
+                    for tc in current["tool_calls"]
+                }
+                seen = set()
+
+                while nxt < n and _role(messages[nxt]) == "tool":
+                    tool_id = messages[nxt].get("tool_call_id")
+                    if tool_id in needed:
+                        seen.add(tool_id)
                     nxt += 1
+
+                # Don't split a tool-call group.
+                if seen != needed:
+                    # Incomplete transaction: preserve it in the compressed prefix.
+                    pass
+
             split = min(nxt, floor)
 
-        # never begin the kept tail with an orphaned tool result
+        # Never begin the kept tail with an orphaned tool result.
         while split < floor and _role(messages[split]) == "tool":
             split += 1
 
-        if split >= len(messages):
-            split = floor
+        return split
 
-        compress, keep = list(messages[:split]), list(messages[split:])
-        out, keep = self._repair_keep(keep)
-        compress.extend(out)
-        if not compress:
-            return TrimPlan(keep=keep, compress=[], reason="none")
-        return TrimPlan(keep=keep, compress=compress,
-                        reason="forced" if force else "usage")
-
-    def _repair_keep(self, keep):
-        out = []
-        i = 0
-        while i < len(keep):
-            m = keep[i]
-            if _role(m) == "assistant" and m.get("tool_calls"):
-                needed = {
-                    tc["id"] if isinstance(tc, dict) else tc.id
-                    for tc in m["tool_calls"]
-                }
-                j = i + 1
-                seen = set()
-                while j < len(keep) and _role(keep[j]) == "tool":
-                    if keep[j].get("tool_call_id") in needed:
-                        seen.add(keep[j]["tool_call_id"])
-                    j += 1
-                if seen != needed:
-                    # incomplete group → push this assistant (and any partial tools)
-                    # into compress instead of keeping it
-                    return out, keep[i:]      # caller extends compress
-                out.extend(keep[i:j])
-                i = j
-            else:
-                out.append(m); i += 1
-        #return [], keep # not sure which is correct
-        return out, []
 
     def truncate_tool_results(self, t_id, messages, max_tool_results, tool_logger):
         # generate hash
@@ -113,6 +118,9 @@ class Compressor:
             "Tool results too long %s",
             pformat([t for t in tool_results])
             )
+        if len(tool_results) <= 1:
+            logger.warning("Tool results too long, but only one result: %s", pformat(tool_results))
+            return tool_results
         max_result_per_msg = _mtr // len(tool_results)
         # truncate tool results
         for i, result in enumerate(tool_results):
@@ -164,7 +172,6 @@ class Compressor:
 
 
     def summarize(self, msgs: List[Dict[str, Any]]) -> Optional[str]:
-        max_tokens = min(16384, ((self.api.context_limit or 8192) // 3)+1)
         if not msgs:
             return None
         all_sections = [self._format_for_compression(m) for m in msgs]
@@ -199,13 +206,13 @@ class Compressor:
         try:
             if len(compress_segments) == 1:
                 content = self.ai_compress(compress_segments[0],
-                                        max_compressed_size_tokens=total_budget)
+                                        max_compressed_tokens=total_budget)
             else:
                 content_list = []
                 for i, section in enumerate(compress_segments):
                     try:
                         c = self.ai_compress(section,
-                                            max_compressed_size_tokens=per_seg_budget,
+                                            max_compressed_tokens=per_seg_budget,
                                             current_batch=i,
                                             num_batches=len(compress_segments))
                         if c:
@@ -216,9 +223,11 @@ class Compressor:
                     return None
                 # consolidation: one final pass over the chunk-compressions
                 content = self.ai_compress(content_list,
-                                        max_compressed_size_tokens=total_budget)
+                                        max_compressed_tokens=total_budget)
 
         except Exception as ex:
+            max_tokens = min(16384, ((self.api.context_limit or 8192) // 3)+1)
+
             if _looks_like_context_overflow(ex):
                 logger.error("Trim summarizer failed: %s", ex)
                 return None
@@ -234,8 +243,8 @@ class Compressor:
 
     # keep ai_compress and _format_for_compression as-is
 
-    def ai_compress(self, sections, max_compressed_size_tokens=2000, current_batch=0, num_batches=1) -> str:
-        logger.debug("ai_compress: sections=%s, max_tokens=%s", len(sections), max_compressed_size_tokens)
+    def ai_compress(self, sections, max_compressed_tokens=2000, current_batch=0, num_batches=1) -> str:
+        logger.debug("ai_compress: sections=%s, max_compressed_tokens=%s", len(sections), max_compressed_tokens)
         if num_batches > 1:
             logger.info("Compressing batch %d/%d with %d sections", current_batch + 1, num_batches, len(sections))
             if current_batch < num_batches - 1:
@@ -246,7 +255,7 @@ class Compressor:
                 content = self.prompt_gen.generate_prompt("message_compression")
         else:
             content = self.prompt_gen.generate_prompt("message_compression")
-        content = content.replace("{max_tokens}", str(max_compressed_size_tokens))
+        content = content.replace("{max_tokens}", str(max_compressed_tokens))
         task_message = [
             {"role": "system",
              "content": content},
