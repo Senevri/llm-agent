@@ -206,7 +206,7 @@ class Compressor:
                 compress_segments.append(cur)
 
         # total compressed budget, split across segments
-        total_budget = min(16384, ctx_limit // 3)
+        total_budget = min(16384, 2*ctx_limit // 3)
         per_seg_budget = max(512, total_budget // len(compress_segments))
 
         try:

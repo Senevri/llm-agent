@@ -44,6 +44,8 @@ class APIEndpoint:
         self.ctx_size: int = args.get("ctx_size", 4096)
         self.timeout: int = 60
         self.extra = {}
+        self.max_output_tokens: int = 2048
+
 
 
     @classmethod
@@ -157,10 +159,10 @@ class OllamaCloudEndpoint(APIEndpoint):
 
     def get_models(self) -> list[str]:
         try:
-            r = httpx2.get(f"{self.base_url}/models",
+            r = httpx2.get(f"{self.base_url}/tags",
                            headers={"Authorization": f"Bearer {self.api_key}"}, timeout=10)
             r.raise_for_status()
-            return [m["id"] for m in r.json().get("data", []) if "id" in m]
+            return [m["name"] for m in r.json().get("models", []) if "name" in m]
         except Exception as e:
             logger.error(f"Failed to retrieve Ollama Cloud models: {e}")
             return []
@@ -261,6 +263,7 @@ class KoboldCppApiendpoint(APIEndpoint):
             self.available_models = MODEL_CATALOGS["koboldcpp"]()
             self.model = self.get_kobold_model() or "(none)"
             self.ctx_size = self.get_kobold_ctx() or self.ctx_size
+            self.max_output_tokens = self.get_kobold_max_length() or 2048
         except Exception as e:
             logger.error(f"Failed to get Kobold model: {e}")
             self.model = ""
@@ -284,6 +287,15 @@ class KoboldCppApiendpoint(APIEndpoint):
 
     def get_models(self):
         self.get_kobold_model()
+
+    def get_kobold_max_length(self):
+        try:
+            r = httpx2.get(self.base_url + "/api/latest/config/max_length", timeout=10)
+            r.raise_for_status()
+        except ConnectError as e:
+            logger.error(f"Could not connect to KoboldCPP api. Error: {e}")
+            return 0
+        return r.json()["value"]
 
     def get_kobold_model(self):
         # /api/v1/model
@@ -571,7 +583,7 @@ class AIHordeEndpoint(APIEndpoint):
         self.api_key = kwargs.get("api_key")
 
         self.ctx_size = 8192
-
+        self.available_model_data = {}
         self.available_models = self.get_models()
 
         if model:
@@ -580,6 +592,14 @@ class AIHordeEndpoint(APIEndpoint):
             self.model = self.available_models[0]
         else:
             self.model = ""
+        if self.model and self.available_model_data:
+            self.max_output_tokens = next(
+                (
+                    m.get("max_output_tokens", 2048) for m
+                    in self.available_model_data.get("top_provider", {})
+                    if m.get("id") == self.model
+                    ), 2048)
+
 
     #...should I deprecate this or make it return data from specific model? TODO apichange.
     def get_model(self):
@@ -594,8 +614,8 @@ class AIHordeEndpoint(APIEndpoint):
             )
             response.raise_for_status()
 
-            data = response.json().get("data", [])
-            return [m["id"] for m in data if "id" in m]
+            self.available_model_data = response.json().get("data", [])
+            return [m["id"] for m in self.available_model_data if "id" in m]
 
         except Exception as e:
             logger.error(f"Failed to retrieve AI Horde models: {e}")
@@ -675,6 +695,8 @@ def build_all(settings: ProxyConfig) -> Dict[str, APIEndpoint]:
 if __name__ == "__main__":
     settings = ProxyConfig.from_file(Path.cwd() / "backend.yaml")
     endpoints = build_all(settings)
+
+
 
     for name, ep in endpoints.items():
         if ep and ep.available_models:

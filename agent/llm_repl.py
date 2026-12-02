@@ -95,6 +95,7 @@ _load_dotenv()
 
 # --- Setup Logging (Unified & Thread-Safe) ------------------------------------
 from custom_logger import setup_logging
+from chat_helpers import request_chat_completion, ToolRunner
 
 # 1. Initialize the robust wrapped logger (handles file + basic stream)
 logger = setup_logging(
@@ -364,6 +365,8 @@ class LLMRepl:
 
         self.tool_registry = create_tool_registry(self)
         self.tool_schemas = self.tool_registry.get_all_schemas()
+        # Tool pipeline collaborator (Steps 2-4 extraction); methods below are shims.
+        self._tool_runner = ToolRunner(self, self.ui_messages.post)
 
 
 
@@ -683,164 +686,26 @@ class LLMRepl:
             reasoning_effort=None,
             max_tokens=None
             ):
-        def find_nuls(value, path="request"):
-            if isinstance(value, str):
-                if "\x00" in value:
-                    print(f"NUL found in {path}: {value.index(chr(0))}")
-            elif isinstance(value, dict):
-                for key, item in value.items():
-                    find_nuls(item, f"{path}.{key}")
-            elif isinstance(value, (list, tuple)):
-                for i, item in enumerate(value):
-                    find_nuls(item, f"{path}[{i}]")
-        find_nuls([messages, tools, tool_choice])
-        request_start_time = time.time()
-        if self.backend == "mistral":
-            if self.last_message_time and time.time() - self.last_message_time < 1:
-                time.sleep(request_start_time - self.last_message_time)
-
-        if self.notools or os.getenv("BITNET", "0") == "1":
-            return self.client.chat.completions.create(
-                model=self.model,
-                messages=normalize_messages(messages, self.backend),
-                temperature=temperature,
-                reasoning_effort=reasoning_effort,
-                max_tokens=max_tokens
-            )
-        self.last_message_time = time.time()
-        #fails oif no client, ofc.
-        #logger.debug(f"{len(tools)}, {tool_choice}")
-        #normalized_tool_choice = (tool_choice or "auto") if tools else None
-        return self.client.chat.completions.create(
-            model=self.model,
-            temperature=temperature,
-            reasoning_effort=reasoning_effort,
+        # Shim: real implementation lives in chat_helpers.py (Step 3 of the
+        # extraction plan). Contract preserved for shutdown/send_message/
+        # _apply_profile_update/focused_agent call sites. Mistral client-side
+        # rate-limit removed at extraction (rates handled by backend now).
+        return request_chat_completion(
+            self, messages, tools=tools, tool_choice=tool_choice,
+            temperature=temperature, reasoning_effort=reasoning_effort,
             max_tokens=max_tokens,
-            messages=normalize_messages(messages, self.backend),
-            tools=tools,
-            tool_choice=tool_choice
         )
+
     def _execute_tools(self, tool_calls: List[Any]) -> List[ToolCallResult]:
-        results: List[ToolCallResult] = []
-        self.ui_messages.post(
-            f"[bold blue][*] Model requested {len(tool_calls)} tool call(s).[/bold blue]")
-
-        for tc in tool_calls:
-            name = getattr(tc.function, "name", "")
-
-            try:
-                args = json.loads(tc.function.arguments or "{}")
-                if not isinstance(args, dict):
-                    raise ValueError("Tool arguments must be a JSON object.")
-
-                preview = str(args)
-
-                if len(preview) > 200:
-                    preview = preview[:200] + "..."
-
-                logger.info("Executing tool %s with %s", name, preview)
-                logger.debug("full args: %s", args)
-
-                self.ui_messages.post(f"  [blue]tool:[/blue] {name}({preview})")
-
-                result = self.tool_registry.execute(name, **args)
-
-                if result is None:
-                    result = "Error: tool returned no result (None)."
-
-                content = result if isinstance(result, str) else str(result)
-                if len(content) > 160:
-                    content = "\n" + content
-                response_str = f"  [green]result:[/green] {content}"
-                panel = Panel(response_str, box = box.SIMPLE_HEAVY,
-                                    border_style="none", padding=(0, 1, 2, 1))
-
-                self.ui_messages.post(panel)
-
-            except Exception as e:
-                logger.exception("Tool %s failed", name)
-                content = f"Error executing tool {name} with args {args}: {e}"
-
-            # Always return a result, including for malformed arguments and errors.
-            results.append(ToolCallResult(tool_call_id=tc.id, name=name, content=content))
-
-        return results
+        # Shim: body moved to chat_helpers.ToolRunner.execute_tools
+        # (Steps 2-4 extraction, 2026-12-02; verbatim backup in methods_backup.py)
+        return self._tool_runner.execute_tools(tool_calls)
 
     def _get_tool_results(self, tool_calls) -> Optional[List[ToolCallResult]]:
-        from pprint import pformat
-        if not self.api:
-            logger.error("called _get_tool_results without api!")
-            return []
-        max_tool_result_tokens = int(self.api.usage.remaining_context_tokens * 0.6)
+        # Shim: body moved to chat_helpers.ToolRunner.get_tool_results
+        return self._tool_runner.get_tool_results(tool_calls)
 
-        tool_results = self._execute_tools(tool_calls)
-        if not tool_results:
-            logger.info("Tool call returned no results")
-            return None
-        with self._state_lock:
-            global tool_logger
-            if not tool_logger:
-                tool_logger = setup_logging("ReplToolLogger", level="WARNING")
-            _id =  f"#{secrets.token_hex(8)}"
-            # We already have the full tool result stored; no need to do it specially in compressor
-            tool_logger.info("Tool results: %s\n%s", _id, pformat([t for t in tool_results]))
-            result_length = estimate_tokens(tool_results)
-            if  result_length> max_tool_result_tokens:
-                compressor = Compressor(self.api)
-                tool_results = compressor.truncate_tool_results(
-                    _id,
-                    tool_results,
-                    max_tool_result_tokens,
-                    tool_logger
-                    )
-
-        return tool_results
-
-    def dev_get_tool_results(self, tool_calls) -> Optional[List[ToolCallResult]]:
-        if not self.api:
-            logger.error("called _get_tool_results without api!")
-            return []
-
-        # Execute tools (your existing, well-tested UI/logging logic)
-        raw_results = self._execute_tools(tool_calls)
-        if not raw_results:
-            return None
-
-        processed_results = []
-        for res in raw_results:
-            # Estimate if this result is bloating the context
-            result_tokens = estimate_tokens([{"role": "tool", "content": res.content}])
-
-            # Threshold: If it's over ~800 tokens, it's probably a raw dump. Summarize it.
-            if result_tokens > 800:
-                logger.info("Summarizing large tool result for %s (%d tokens)", res.name, result_tokens)
-
-                # Find the original args for context (optional but highly recommended for the summarizer)
-                original_args = {}
-                for tc in tool_calls:
-                    if tc.id == res.tool_call_id:
-                        try:
-                            original_args = json.loads(tc.function.arguments or "{}")
-                        except:
-                            pass
-                        break
-
-                # THE "SEPARATE QUEUE": Get the dense, asserted report
-                summarized_content = self._summarize_tool_output(res.name, original_args, res.content)
-
-                # Append a note so the main LLM knows it was summarized, not truncated
-                final_content = f"[SUMMARIZED REPORT]:\n{summarized_content}"
-            else:
-                # Small results (e.g., "Success", {"id": 123}) pass through untouched
-                final_content = res.content
-
-            processed_results.append(ToolCallResult(
-                tool_call_id=res.tool_call_id,
-                name=res.name,
-                content=final_content
-            ))
-
-        return processed_results
+    # (dev_get_tool_results removed 2026-12-02: dead code; see methods_backup.py)
 
 
 
@@ -1067,34 +932,7 @@ class LLMRepl:
                     return f"API Error: {e}"
 
 
-    def _summarize_tool_output(self, tool_name: str, args: dict, raw_output: str) -> str:
-        """
-        The 'separate queue': A quick, isolated LLM call to compress raw tool output
-        into a dense, actionable report for the main agent.
-        """
-        # Keep this prompt tight and cheap (~200 tokens)
-        prompt = (
-            f"The main agent called the tool '{tool_name}' with args: {json.dumps(args)[:200]}.\n"
-            f"Here is the raw output. Summarize ONLY the critical facts, errors, or data the main agent needs to know to proceed. "
-            f"Be extremely concise. Do not include raw HTML, stack traces, or filler.\n\n"
-            f"RAW OUTPUT:\n{raw_output[:4000]}"  # Hard cap to prevent summarizer from blowing up
-        )
-
-        try:
-            # Use your existing API client, but with a cheap/fast model if you have one
-            response = self.api.client.chat.completions.create(
-                model=self.api.model,  # Or a cheaper model like "gpt-4o-mini" / "haiku"
-                messages=[{"role": "user", "content": prompt}],
-                max_tokens=300,  # Force brevity
-                temperature=0.1
-            )
-            return response.choices[0].message.content or ""
-        except Exception as e:
-            logger.warning("Tool summarization failed, falling back to truncation: %s", e)
-            # Fallback to your existing truncation logic if the summarizer fails
-            return raw_output[:500] + "\n...[truncated due to summarization error]"
-
-
+    # (_summarize_tool_output removed 2026-12-02: dead code; see methods_backup.py)
 
     def _handle_api_error(self, e: Exception) -> bool:
         assert self.api
