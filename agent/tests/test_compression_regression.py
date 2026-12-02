@@ -5,6 +5,8 @@ import pytest
 import sys
 import pathlib
 
+from logging import getLogger
+logger = getLogger(__name__)
 SOURCE_DIR = pathlib.Path(__file__).parent.parent
 sys.path.append(str(SOURCE_DIR))
 
@@ -70,6 +72,7 @@ def test_below_threshold_is_noop():
 def test_force_on_short_history_is_noop():
     msgs = tag(transcript(1))
     plan = Compressor(FakeAPI(pct=0.0), 40).plan(msgs, force=True)
+    logger.info(f"plan: {plan.reason}, keep={len(plan.keep)}, compress={len(plan.compress)}")
     assert plan.compress == []
     assert uids(plan.keep) == uids(msgs)
 
@@ -120,6 +123,7 @@ def test_snapshot_starting_with_tool_result():
     plan = Compressor(FakeAPI(pct=95.0), 40).plan(msgs, force=True)
     seen = uids(plan.compress)
     dupes = {u for u in seen if seen.count(u) > 1}
+    logger.info(f"plan: keep={len(plan.keep)}, compress={len(plan.compress)}")
     assert not dupes, f"duplicated: {sorted(dupes)}"
     assert seen == sorted(seen), f"out of order: {seen}"
 
@@ -151,6 +155,7 @@ def test_tool_call_arguments_survive_compression():
     msgs = load_messages()
     c.summarize([m for m in msgs if m["role"] == "assistant"])
     sent = api.completions.calls[0]["messages"][-1]["content"]
+    logger.info(f"summary content: {sent}")
     assert "conio2hack" in sent, "paths inside tool_calls dropped from summary input"
     assert "list_files" in sent, "tool names dropped from summary input"
 
@@ -166,6 +171,7 @@ def test_max_tokens_is_forwarded_to_the_api():
     api = FakeAPI(pct=95.0, limit=9000)
     Compressor(api, 40).summarize(load_messages())
     kwargs = api.completions.calls[0]
+    logger.info(f"kwargs sent to API: {kwargs}")
     assert kwargs.get("max_tokens") == 3000, f"max_tokens never sent: {list(kwargs)}"
 
 
