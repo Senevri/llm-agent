@@ -580,7 +580,7 @@ class LLMRepl:
         if self.api and self.client and sections:
             try:
                 logger.debug((self.api.context_limit, len(sections)))
-                if len(str(sections[:-1])) > self.api.context_limit:
+                if estimate_tokens(sections[:-1]) > self.api.context_limit:
                     compressor = Compressor(self.api, self.max_context_messages)
                     content = compressor.ai_compress(sections[1:-1], max_compressed_tokens=self.api.context_limit//2)
 
@@ -669,8 +669,8 @@ class LLMRepl:
                         continue
                 cleaned_tail.append(m)
 
-            first_msg = self.messages[0] if self.messages else {"role": "system", "content": ""}
-            rebuilt = [first_msg, summary_msg, tool_message, *plan.keep, *cleaned_tail]
+            new_system_prompt = self._build_system_prompt()
+            rebuilt = [new_system_prompt, summary_msg, tool_message, *plan.keep, *cleaned_tail]
 
             self.messages = compressor._combine_contents_by_role(rebuilt)
 
