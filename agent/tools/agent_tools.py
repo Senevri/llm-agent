@@ -596,7 +596,7 @@ tools = [
     }
 ]
 
-if platform.system() == "Windows":
+if platform.system()  in ["Windows", "Android"]:
     for i, item in enumerate(tools):
         if item["name"] == "install_deb_package":
             tools.pop(i)
