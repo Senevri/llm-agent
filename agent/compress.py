@@ -93,10 +93,16 @@ class Compressor:
                         seen.add(tool_id)
                     nxt += 1
 
-                # Don't split a tool-call group.
-                if seen != needed:
-                    # Incomplete transaction: preserve it in the compressed prefix.
-                    pass
+                if nxt - 1 == len(seen):
+                    # The walk halted before consuming a tool msg (or hit n),
+                    # so the group is fully joined (possibly ahead of nxt);
+                    # any split >= nxt keeps it intact -> step past it.
+                    # Otherwise the group straddles nxt and, since nxt <= floor
+                    # here, the orphan guard can't repair it. Bail out to floor:
+                    # keep the whole tail verbatim.
+                    split = nxt
+                    continue
+                return floor
 
             split = min(nxt, floor)
 
