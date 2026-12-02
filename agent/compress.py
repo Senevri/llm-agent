@@ -9,7 +9,7 @@ import secrets
 from pprint import pformat
 
 
-logger = setup_logging(__name__, colors=True, level="WARNING")
+logger = setup_logging("Compressor", colors=True, level="WARNING")
 
 @dataclass
 class TrimPlan:

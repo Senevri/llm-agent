@@ -313,6 +313,7 @@ class LLMRepl:
         self.status = "ok"
         self.logger = logger
         self.ui_messages = UIMessageQueue()
+        self.aliases = {}
 
         with _active_repls_lock:
             _active_repls += 1
@@ -749,6 +750,7 @@ class LLMRepl:
                                                 "create a gist file, emergency trim at 90 percent context usage")}],
                 tools=None, tool_choice=None
                 )
+
             self.ui_messages.post(response)
             self._trim_context()
         with self._state_lock:
@@ -1357,6 +1359,7 @@ class LLMRepl:
                             if result == "quit": # was slashcommand, do not pass go
                                 raise KeyboardInterrupt("Quit command received")
                             if result is not None:
+                                console.print("->")
                                 console.print(result)
                             user_input = ""
                             continue

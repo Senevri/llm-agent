@@ -593,12 +593,14 @@ class AIHordeEndpoint(APIEndpoint):
         else:
             self.model = ""
         if self.model and self.available_model_data:
-            self.max_output_tokens = next(
-                (
-                    m.get("max_output_tokens", 2048) for m
-                    in self.available_model_data.get("top_provider", {})
-                    if m.get("id") == self.model
-                    ), 2048)
+            try:
+                m_data = next((m for m in self.available_model_data if m.get("id") == self.model), {})
+                self.max_output_tokens = m_data.get("top_provider", {}).get("max_output_tokens", 2048)
+
+            except Exception as ex:
+                logger.warning(f"Failed to get max_output_tokens for model {self.model}: {ex}")
+                self.max_output_tokens = 2048
+
 
 
     #...should I deprecate this or make it return data from specific model? TODO apichange.
@@ -614,8 +616,10 @@ class AIHordeEndpoint(APIEndpoint):
             )
             response.raise_for_status()
 
-            self.available_model_data = response.json().get("data", [])
-            return [m["id"] for m in self.available_model_data if "id" in m]
+            models = response.json().get("data", [])
+            self.available_model_data = models
+            return [m["id"] for m in models if "id" in m]
+
 
         except Exception as e:
             logger.error(f"Failed to retrieve AI Horde models: {e}")
