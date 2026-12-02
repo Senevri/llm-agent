@@ -16,7 +16,8 @@ from conftest import FakeAPI, load_messages, repeat_turns, tag, uids
 
 
 class Repl:
-    """Verbatim copy of the caller, so we test the integration too."""
+    """Caller-side view of _trim_context, mirroring llm_repl.py fresh enough to
+    exercise the public plan()/summarize() API."""
     def __init__(self, api):
         self.api = api
 
@@ -24,16 +25,13 @@ class Repl:
         protected_count = 2
         snapshot = list(messages[protected_count:])
         anchor = protected_count + len(snapshot)
-
         compressor = Compressor(self.api, 40)
         plan = compressor.plan(snapshot, force=force)
         if plan.reason == "none" or not plan.compress:
             return {"messages": messages, "removed_sections": []}
-
         summary = compressor.summarize(plan.compress)
         if not summary:
             return {"messages": messages, "removed_sections": []}
-
         summary_msg = {
             "role": "assistant",
             "content": f"Historical context summary - not a new response: {summary}",
@@ -43,8 +41,8 @@ class Repl:
         return {"messages": new_messages, "removed_sections": plan.compress}
 
 
-def transcript(n=12):
-    body = repeat_turns(load_messages()[1:], n)
+def transcript(body_index=1, n=12):
+    body = repeat_turns(load_messages()[body_index:], n)
     return [{"role": "system", "content": "you are a helpful agent"},
             {"role": "user", "content": "refactor the C project"}] + body
 
