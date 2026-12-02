@@ -45,7 +45,7 @@ logging.getLogger("httpx2").setLevel(logging.WARNING)
 logging.getLogger("httpcore").setLevel(logging.WARNING)
 logging.getLogger("requests").setLevel(logging.WARNING)
 logging.getLogger("openai").setLevel(logging.WARNING)
-logging.getLogger("profileworker").setLevel(logging.WARNING)
+# logging.getLogger("profileworker").setLevel(logging.WARNING)
 
 PROMPT_DIR = find_prompt_dir()
 
@@ -56,6 +56,8 @@ PROFILE_PATH = Path(os.getenv("LLM_REPL_PROFILE_PATH", str(Path.cwd() / ".llm_us
 LOG_FILE = Path(os.getenv("LLM_REPL_LOG_FILE", str(Path.cwd() / "llm_repl_v2.log")))
 MAX_CONTEXT_MESSAGES = int(os.getenv("LLM_REPL_MAX_CONTEXT", "40"))
 JOB_CLEANUP_INTERVAL = int(os.getenv("LLM_REPL_JOB_CLEANUP_INTERVAL", "3600"))
+TRIM_PCT = 60.0
+
 
 if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
@@ -871,7 +873,7 @@ class LLMRepl:
         with self._state_lock:
             if self.status == "stop":
                 return "stopped"
-            if self.api.usage.last_prompt_tokens >= self.api.context_limit * 0.85:
+            if self.api.usage.last_prompt_tokens >= self.api.context_limit * TRIM_PCT/100:
                 needs_trim = True
         # Release state lock
 

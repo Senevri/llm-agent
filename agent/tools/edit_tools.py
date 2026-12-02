@@ -430,6 +430,8 @@ TOOL_SCHEMAS = {
         ),
         "parameters": {
             "path": {"type": "string", "description": "Path where the new file will be saved."},
+            "content": {"type": "string | null", "description": "Optional initial content for the new file. If omitted, starts empty."}
+
         },
     },
     "read_all_lines": {
@@ -556,9 +558,11 @@ def tool_implementations() -> dict:
         TOOL_REGISTRY["_current"] = mem
         return f"[edit_tools] Loaded {mem.path} ({mem.line_count()} lines)"
 
-    def _create_file(path: str) -> str:
+    def _create_file(path: str, content: str | None) -> str:
         mem = InMemoryFile.create(path)
         TOOL_REGISTRY["_current"] = mem
+        if content:
+            mem.append(content)
         return f"[edit_tools] Created empty file at {path}"
 
     def _read_all_lines() -> str:

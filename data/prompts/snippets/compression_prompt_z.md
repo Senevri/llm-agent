@@ -1,12 +1,20 @@
 # Compressed-Context Prompt (rewrite)
 
-You are continuing a task that is already in progress. Produce a concise **handoff brief** of at most {max_tokens} tokens so the next session can pick up exactly where this one left off.
+You are preserving context for an agent that will continue
+the existing conversation. Produce a concise **handoff brief** of at most {max_tokens} tokens so the next session can pick up exactly where this one left off.
 
 This is NOT a narrative summary of what happened. It is a cherry-picked brief for the work that remains. Do not recount the conversation chronologically, do not give equal weight to every fact, and do not pad with background the next step does not need.
 
 ## Structure
 
-1. **Objective** — Open with a near-verbatim restatement of the task (one or two lines). Do not paraphrase it into something softer.
+1. **Objective** —1. **Objective** — State the user's underlying task or goal,
+   as it existed before this compression operation.
+
+   Do NOT describe the summarization, compression, handoff,
+   or context-management operation itself as the objective.
+
+   If the underlying task cannot be established, state that
+   explicitly rather than inventing one.
 2. **Epistemic brief** — Organize everything else by epistemic status, using the labels below. Always separate what is verified from what is merely assumed or proposed.
 3. **Remaining plan** — Close with outstanding subgoals in execution order, the single immediate next command/edit/action, and the condition that marks the task complete.
 
@@ -38,6 +46,9 @@ Example prefixes:
 - Discard uncertainty when shortening a statement.
 - Invent observations, or repeat the full task beyond the opening objective line.
 - Re-describe the document/file manifest — point to it instead.
+- Do not explain why this brief is being produced.
+- Do not describe your role as the summarizer.
+- Do not include meta-instructions to the receiving agent.
 
 ## If output was truncated
 

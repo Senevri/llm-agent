@@ -9,7 +9,7 @@ import secrets
 from pprint import pformat
 
 
-logger = setup_logging(__name__)
+logger = setup_logging(__name__, colors=True, level="WARNING")
 
 @dataclass
 class TrimPlan:
@@ -35,10 +35,14 @@ class Compressor:
         messages = normalize_messages(messages, self.api.backend)
 
         if not force and usage_pct < self.compress_threshold:
+            logger.debug("Not compressing: usage_pct=%s, limit=%s, messages count=%s", usage_pct, limit, len(messages))
             return TrimPlan(keep=list(messages), compress=[], reason="none")
         if not messages:
+            logger.debug("No messages to compress: usage_pct=%s, limit=%s", usage_pct, limit)
             return TrimPlan(keep=[], compress=[], reason="none")
 
+        logger.info("Compressor.plan: usage_pct=%s, limit=%s, messages count=%s",
+                    usage_pct, limit, len(messages))
         # the final turn must survive whole, even under a tiny budget
         floor = len(messages) - 1
         while floor > 0 and _role(messages[floor]) == "tool":
@@ -95,7 +99,8 @@ class Compressor:
                 i = j
             else:
                 out.append(m); i += 1
-        return [], keep
+        #return [], keep # not sure which is correct
+        return out, []
 
     def truncate_tool_results(self, t_id, messages, max_tool_results, tool_logger):
         # generate hash
@@ -158,61 +163,67 @@ class Compressor:
         return new_msg_queue
 
 
-
-
-
-    # def _plan(self, messages: List[Dict[str, Any]], force: bool = False) -> TrimPlan:
-    #     """Pure: no mutation of the input, no I/O."""
-    #     usage_pct = getattr(self.api.usage, "context_pct", 0.0) or 0.0
-    #     # last_prompt = getattr(self.api.usage, "last_prompt_tokens", 0) or 0
-    #     limit = self.api.context_limit or 8192
-
-    #     messages = normalize_messages(messages, self.api.backend)
-
-    #     if not force and usage_pct < 80:
-    #         return TrimPlan(keep=list(messages), compress=[], reason="none")
-
-    #     keep_count = max(self.max_context_messages - 1, 3)
-    #     tail = list(messages[-keep_count:])
-    #     if not tail:
-    #         return TrimPlan(keep=list(messages), compress=[], reason="none")
-
-    #     compress: List[Dict[str, Any]] = []
-
-    #     while tail and _role(tail[0]) == "tool":
-    #         compress.append(tail.pop(0))
-
-
-
-    #     overflow_end = len(messages) - len(tail)
-    #     compress.extend(messages[1:overflow_end])
-    #     while tail and estimate_tokens(tail) > limit * 2 // 3:
-
-    #         if _role(tail[0]) == "assistant" and tail[0].get("tool_calls"):
-    #             group = [tail.pop(0)]
-    #             while tail and _role(tail[0]) == "tool":
-    #                 group.append(tail.pop(0))
-    #             compress.extend(group)
-    #         else:
-    #             compress.append(tail.pop(0))
-
-    #     return TrimPlan(keep=tail, compress=compress,
-    #                     reason="forced" if force else "usage")
-
     def summarize(self, msgs: List[Dict[str, Any]]) -> Optional[str]:
-        max_tokens=(self.api.context_limit or 8192) // 3
+        max_tokens = min(16384, ((self.api.context_limit or 8192) // 3)+1)
         if not msgs:
             return None
-        sections = [self._format_for_compression(m) for m in msgs]
+        all_sections = [self._format_for_compression(m) for m in msgs]
+
+        # segment the input if it exceeds the context limit, to avoid errors
+        ctx_limit = self.api.context_limit or 8192
+        total_tokens = estimate_tokens(all_sections)
+        budget_per_segment = int(ctx_limit * 0.7)   # leave headroom for prompt + output
+
+        compress_segments = []
+        if total_tokens <= ctx_limit:
+            compress_segments = [all_sections]
+        else:
+            cur, cur_tok = [], 0
+            for section in all_sections:
+                t = estimate_tokens([section])
+                if t > budget_per_segment:
+                    # oversized single message: can't split safely — surface it
+                    logger.warning("Summarizer: single message %d tokens > segment budget %d", t, budget_per_segment)
+                if cur and cur_tok + t > budget_per_segment:
+                    compress_segments.append(cur)
+                    cur, cur_tok = [], 0
+                cur.append(section)
+                cur_tok += t
+            if cur:
+                compress_segments.append(cur)
+
+        # total compressed budget, split across segments
+        total_budget = min(16384, ctx_limit // 3)
+        per_seg_budget = max(512, total_budget // len(compress_segments))
+
         try:
-            content = self.ai_compress(sections,
-                                       max_tokens=max_tokens)
+            if len(compress_segments) == 1:
+                content = self.ai_compress(compress_segments[0],
+                                        max_compressed_size_tokens=total_budget)
+            else:
+                content_list = []
+                for i, section in enumerate(compress_segments):
+                    try:
+                        c = self.ai_compress(section,
+                                            max_compressed_size_tokens=per_seg_budget,
+                                            current_batch=i,
+                                            num_batches=len(compress_segments))
+                        if c:
+                            content_list.append(c.strip())
+                    except Exception as ex:
+                        logger.warning("Segment %d/%d failed, skipping: %s", i+1, len(compress_segments), ex)
+                if not content_list:
+                    return None
+                # consolidation: one final pass over the chunk-compressions
+                content = self.ai_compress(content_list,
+                                        max_compressed_size_tokens=total_budget)
+
         except Exception as ex:
-            if "request exceeds the context window:" not in str(ex):
+            if _looks_like_context_overflow(ex):
                 logger.error("Trim summarizer failed: %s", ex)
                 return None
             try:
-                content = self.fast_llm_complete(sections, max_tokens=max_tokens)
+                content = self.fast_llm_complete(all_sections, max_tokens=max_tokens)
                 return content.strip()
             except Exception as e:
                 logger.error(f"Secondary attempt failed too, {e}")
@@ -223,9 +234,19 @@ class Compressor:
 
     # keep ai_compress and _format_for_compression as-is
 
-    def ai_compress(self, sections, max_tokens=2000):
-        content = self.prompt_gen.generate_prompt("message_compression")
-        content = content.replace("{max_tokens}", str(max_tokens))
+    def ai_compress(self, sections, max_compressed_size_tokens=2000, current_batch=0, num_batches=1) -> str:
+        logger.debug("ai_compress: sections=%s, max_tokens=%s", len(sections), max_compressed_size_tokens)
+        if num_batches > 1:
+            logger.info("Compressing batch %d/%d with %d sections", current_batch + 1, num_batches, len(sections))
+            if current_batch < num_batches - 1:
+                content=self.prompt_gen.generate_prompt("message_compression_batch")
+                content = content.replace("{current_batch}", str(current_batch + 1))
+                content = content.replace("{num_batches}", str(num_batches))
+            else:
+                content = self.prompt_gen.generate_prompt("message_compression")
+        else:
+            content = self.prompt_gen.generate_prompt("message_compression")
+        content = content.replace("{max_tokens}", str(max_compressed_size_tokens))
         task_message = [
             {"role": "system",
              "content": content},
@@ -235,7 +256,7 @@ class Compressor:
         response = self.api.client.chat.completions.create(
             model=self.api.model,
             messages=normalize_messages(task_message, self.api.backend),
-            max_tokens=max_tokens,
+            # max_tokens=max_tokens,
             )
         return response.choices[0].message.content
 
@@ -283,3 +304,7 @@ class Compressor:
         if msg.get("role") == "tool":
             return f"[TOOL RESULT: {msg.get('name', 'unknown')} (ID: {msg.get('tool_call_id')})]\n{msg.get('content')}"
         return f"{msg['role']}: {msg.get('content', '')}"
+
+def _looks_like_context_overflow(ex) -> bool:
+    s = str(ex).lower()
+    return any(k in s for k in ("context window", "context length", "maximum context", "too long", "token limit"))

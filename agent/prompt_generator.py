@@ -33,26 +33,30 @@ def find_prompt_dir(paths:Optional[List[Path]] = None) -> Path:
         potential_paths.extend(paths or [])
         for path in potential_paths:
             if path.is_dir():
-                PROMPT_DIR = path
+                if path / "profiles.yaml" in path.iterdir():
+                    PROMPT_DIR = path
                 break
 
         if not PROMPT_DIR.is_dir():
             path = _discover_candidate_dir(Path.cwd(), Path("prompts"))
             if path:
-                PROMPT_DIR = (path / "prompts").resolve()
+                if path / "prompts" / "profiles.yaml" in (path / "prompts").iterdir():
+                    PROMPT_DIR = (path / "prompts").resolve()
+
 
     if not PROMPT_DIR.is_dir():
         raise FileNotFoundError(
             "Failed to find prompts directory. "
             "Please set the AGENT_PROMPT_DIR environment variable or "
             "create a 'prompts' directory in the current working directory.")
-    return PROMPT_DIR
+    logger.info(f"Using prompts directory: {PROMPT_DIR}")
+    return PROMPT_DIR.resolve()
 
 
 
 class PromptGenerator:
     def __init__(self, prompts_dir: str = "prompts"):
-        self.prompts_dir = Path(prompts_dir).resolve()
+        self.prompts_dir = find_prompt_dir([Path(prompts_dir)])
         self.profiles_path = self.prompts_dir / "profiles.yaml"
         self.snippets_dir = self.prompts_dir / "snippets"
         self._profiles = self._load_profiles()
