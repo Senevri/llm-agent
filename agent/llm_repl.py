@@ -578,7 +578,7 @@ class LLMRepl:
                 logger.debug((self.api.context_limit, len(sections)))
                 if len(str(sections[:-1])) > self.api.context_limit:
                     compressor = Compressor(self.api, self.max_context_messages)
-                    content = compressor.ai_compress(sections[1:-1], max_tokens=self.api.context_limit//2)
+                    content = compressor.ai_compress(sections[1:-1], max_compressed_tokens=self.api.context_limit//2)
 
                     if content:
                         sections = [content, sections[-1]]
