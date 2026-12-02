@@ -84,4 +84,5 @@ roles:
       - profile_consolidation
   message_compression:
     snippets:
-      - message_compression
+      #- message_compression
+      - compression_prompt_z
