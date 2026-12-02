@@ -111,6 +111,7 @@ class ToolRunner:
         self.state = state
         self.ui_post = ui_post
         self._tool_logger = None  # lazy: same rate-limit concern as the original global
+        self.compressor = Compressor(state) # lazy: compressor is a stateful object, so we create it once per ToolRunner
 
     def execute_tools(self, tool_calls: List[Any]) -> List[ToolCallResult]:
         results: List[ToolCallResult] = []
@@ -177,7 +178,7 @@ class ToolRunner:
             self._tool_logger.info("Tool results: %s\n%s", _id, pformat([t for t in tool_results]))
             result_length = estimate_tokens(tool_results)
             if  result_length> max_tool_result_tokens:
-                compressor = Compressor(self.state.api)
+                compressor = self.compressor
                 tool_results = compressor.truncate_tool_results(
                     _id,
                     tool_results,
