@@ -291,6 +291,7 @@ class LLMRepl:
         global _active_repls
         self._state_lock = threading.RLock()
         self._jobs_lock = threading.RLock()
+        self.message_logger = setup_logging("Messages", level="ERROR")
         self._jobs = {}
         self._shutdown_done = False
         self._profile_path = Path(profile_path)
@@ -816,6 +817,7 @@ class LLMRepl:
 
                 msg = response.choices[0].message
                 assistant_msg = msg.model_dump(exclude_none=True)
+                self.message_logger.info(pformat(assistant_msg))
 
                 if msg.tool_calls:
                     with self._state_lock:
