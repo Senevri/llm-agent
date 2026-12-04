@@ -13,6 +13,109 @@ except ImportError:
     import logging
     logger = logging.getLogger("ToolRegistry")
 
+
+_TRUTHY = {"true", "1", "yes", "on", "y", "t"}
+_FALSY = {"false", "0", "no", "off", "n", "f", "none", "null", ""}
+
+class ToolArgumentCoercionError(ValueError):
+    """Raised when a tool argument cannot be coerced to its declared type."""
+
+
+def _coerce_to_type(value: Any, want: str, arg_name: str) -> Any:
+    """Coerce *value* to the JSON-schema type *want*, or raise.
+
+    Explicit by-design: bare bool() is forbidden because bool("1234")
+    is True. Only canonical truthy/falsy spellings convert.
+    """
+    if want in ("any", "null") or value is None:
+        return value
+
+    types = {want} if isinstance(want, str) else set(want)
+
+    if "string" in types and not isinstance(value, str):
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return str(value)
+        if isinstance(value, (list, dict)):
+            return json.dumps(value)
+        raise ToolArgumentCoercionError(
+            f"argument '{arg_name}': cannot coerce {type(value).__name__} to string")
+
+    if "integer" in types and not isinstance(value, bool):
+        if isinstance(value, str):
+            try:
+                return int(value.strip())
+            except ValueError:
+                pass
+        raise ToolArgumentCoercionError(
+            f"argument '{arg_name}': cannot coerce {value!r} to integer")
+
+    if "number" in types and not isinstance(value, bool):
+        if isinstance(value, (int, float)):
+            return value
+        if isinstance(value, str):
+            try:
+                return float(value.strip())
+            except ValueError:
+                pass
+        raise ToolArgumentCoercionError(
+            f"argument '{arg_name}': cannot coerce {value!r} to number")
+    if "boolean" in types and not isinstance(value, bool):
+        low = value.strip().lower()
+        if low in _TRUTHY:
+            return True
+        if low in _FALSY:
+            return False
+        if isinstance(value, (list, dict)) and not value:
+            return False  # "[]" / "{}" spelled as empty containers
+        raise ToolArgumentCoercionError(
+            f"argument '{arg_name}': cannot unambiguously coerce "
+            f"{value!r} to boolean")
+
+    if "array" in types and not isinstance(value, list):
+        if isinstance(value, str):
+            try:
+                parsed = json.loads(value)
+            except json.JSONDecodeError:
+                parsed = None
+            if isinstance(parsed, list):
+                return parsed
+            return [value]  # single string meant as a one-element list
+        if isinstance(value, (dict, set, tuple)):
+            return list(value)
+        return [value]
+
+    if "object" in types and not isinstance(value, dict):
+        if isinstance(value, str):
+            try:
+                parsed = json.loads(value)
+            except json.JSONDecodeError:
+                parsed = None
+            if isinstance(parsed, dict):
+                return parsed
+        raise ToolArgumentCoercionError(
+            f"argument '{arg_name}': expected an object, got {value!r}")
+
+    return value
+
+
+def coerce_arguments(tool: "Tool", kwargs: Dict[str, Any]) -> Dict[str, Any]:
+    """Coerce *kwargs* against the tool's declared JSON-schema types."""
+    props = tool.parameters.get("properties", {}) or {}
+    errors = []
+    out = dict(kwargs)
+    for key, spec in props.items():
+        if key not in out:
+            continue
+        want = spec.get("type")
+        if not want:
+            continue
+        try:
+            out[key] = _coerce_to_type(out[key], want, key)
+        except ToolArgumentCoercionError as e:
+            errors.append(str(e))
+    if errors:
+        raise ToolArgumentCoercionError("; ".join(errors))
+    return out
 class Tool:
     """A tool definition combining metadata and implementation."""
     """ Schema:
@@ -220,6 +323,13 @@ class ToolRegistry:
             missing = [p for p in required if p not in kwargs]
             if missing:
                 return f"Error: Tool '{tool_name}' is missing required arguments: {missing}"
+
+            # Coerce arguments to declared schema types before dispatch.
+            try:
+                kwargs = coerce_arguments(tool, kwargs)
+            except ToolArgumentCoercionError as e:
+                return (f"Error: Tool '{tool_name}' received arguments of "
+                        f"the wrong type: {e}. Correct the values and retry.")
 
             # validate policy:
             kwargs = self._validate_policy(tool_name, tool, kwargs)

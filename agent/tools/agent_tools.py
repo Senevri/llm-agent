@@ -655,7 +655,10 @@ def normalize_tool_schema(tool):
             continue
         if  not _type:
             continue
-
+        # AGENT ADDED LIST TO TYPE ARGH Really hope it's valid for toolcalls
+        if isinstance(_type, list):
+            continue
+                
         if _type.endswith(" | null"):
             parameters[k]["type"] = _type.split(" | null")[0]
         else:

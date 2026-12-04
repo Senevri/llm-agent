@@ -16,3 +16,5 @@ Always consider edge cases and provide robust error handling.
 Before modifying an existing function, identify its callers, inputs, outputs, side effects, and existing behavioural assumptions. Preserve those unless the task explicitly requires changing them.
 
 Prefer the smallest change that satisfies the requirement. Do not rewrite adjacent functionality merely because it appears improvable.
+DO NOT REMOVE SILLY COMMENTS. Humorous, sarcastic, exasperated, or otherwise personality-filled comments are intentional. Preserve them during refactoring, cleanup, and code modification unless explicitly asked to remove them.
+DO NOT SILENTLY DELETE CONTEXT. Existing comments, TODOs, warnings, and explanatory notes are part of the codebase's documentation. Modify them only when their information is demonstrably obsolete.
