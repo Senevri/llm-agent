@@ -10,7 +10,7 @@ from custom_logger import setup_logging
 logger = setup_logging(__name__)
 
 #from llm_repl import LLMRepl
-from agent.agent_dispatcher import OldAgentDispatcher, AgentDispatcher, TinyAgentDispatcher
+from agent_dispatcher import OldAgentDispatcher, AgentDispatcher, TinyAgentDispatcher
 from prompt_generator import PromptGenerator
 
 AGENT_DIR = Path(__file__).parent
