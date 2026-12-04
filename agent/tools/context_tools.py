@@ -25,6 +25,7 @@ if SOURCE_DIR not in sys.path or Path("/agent") not in sys.path:
 from tools import WORKSPACE_DIR
 
 default_workspace = str(WORKSPACE_DIR)
+Path(default_workspace).mkdir(parents=True, exist_ok=True)
 
 MEMORY_PATH = WORKSPACE_DIR / "memory.md"
 MEMORY_COMPRESSION_THRESHOLD = int(

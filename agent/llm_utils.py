@@ -48,15 +48,15 @@ def clean_text(content, msg):
         logger.debug("NUL!, %s", msg)
         return content.replace("\0", "<NUL>")
     return content
-            
+
 
 def normalize_messages( messages, provider):
     normalized = []
 
     for i, message in enumerate(messages):
-        try: 
+        try:
             msg = dict(message)
-        except ValueError as err: 
+        except ValueError as err:
             logger.error(
                     "Malformed message at index %d: type=%s value=%r",
                     i, type(message).__name__, message
@@ -66,7 +66,6 @@ def normalize_messages( messages, provider):
 
         if provider == "mistral":
             msg.pop("reasoning_content", None)
-
 
         if content:=msg.get("content"):
             if isinstance(content, str):
@@ -80,7 +79,7 @@ def normalize_messages( messages, provider):
                         )
                     else part
                     for part in content
-                ]                                                                                                    
+                ]
             msg["content"] = content
         normalized.append(msg)
 

@@ -4,6 +4,7 @@ from typing import Optional
 from backend import LLMBackend
 from model_catalog import get_all_models
 from custom_logger import setup_logging
+from llm_utils import normalize_messages
 
 logger = setup_logging("TaskRouter", level="INFO")
 
@@ -15,7 +16,10 @@ class TaskRouter:
 
         self.task_default_models = {
             "backends": ["koboldcpp", "llamacpp", "ollama"],
-            "models": ["*lfm3*", "*qwen*[0-2]b*", "*ling-*", "*gemma-4-e4b*", "*gemma-4-e2b*"],
+            "models": [
+                "*lfm*", "*qwen*[0-2]b*", "*ling-3*",
+                "*gemma-4-e4b*", "*gemma-4-e2b*", "*pico*",
+                "*edge*", "*1b*"],
         }
 
         self.task_defaults = {}
@@ -58,10 +62,17 @@ class TaskRouter:
         return None
 
     def create(self, task: str, **kwargs):
+
         backend = self.get_task_backend(task)
         client, model = backend.endpoint.get_client()
         logger.info(f"Using backend '{backend.backend}' with model '{model}' for task '{task}'")
-        return client.chat.completions.create(model=model, **kwargs)
+        if "reasoning_effort" in kwargs and backend.backend == "aihorde":
+            kwargs.pop("reasoning_effort", None)
+
+        messages = kwargs.pop("messages", [])
+        messages = normalize_messages(messages, backend.backend)
+        return client.chat.completions.create(messages=messages, model=model, **kwargs)
+
 
 def main():
     router = TaskRouter()

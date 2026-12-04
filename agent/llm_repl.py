@@ -1449,12 +1449,21 @@ class LLMRepl:
             if not prompt.strip():
                 logger.error("Profile update prompt is empty after substitution!")
                 return
+            prompt = prompt
+
+            prompt_size = estimate_tokens([prompt])
+            if prompt_size > 1800:
+                split = prompt.split(assistant_response)
+                prompt = f"{assistant_response[:200]}".join(split)
 
             messages = [{"role": "system", "content":
                     (
                         "You are a helpful assistant that outputs ONLY valid JSON representing the user profile. "
                     )},
                     {"role": "user", "content": prompt}]
+
+
+
 
             response = None
             if self.taskrouter:
@@ -1464,7 +1473,7 @@ class LLMRepl:
                             "profile_worker",
                             messages=messages,
                             temperature=0.1,
-                            reasoning_effort="none",
+                            # reasoning_effort="none", # NOT HORDE COMPATIBLE
                             max_tokens=2000
                         )
                         break
@@ -1476,7 +1485,7 @@ class LLMRepl:
                     # tools = [], # No tools
                     # tool_choice="auto",
                     temperature=0.1,
-                    reasoning_effort="none",
+                    # reasoning_effort="none",# NOT HORDE COMPATIBLE
                     max_tokens=2000
                 )
 

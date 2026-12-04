@@ -20,10 +20,10 @@ class UIMessageQueue:
         self.queue = Queue()
 
     def post(self, content, kind="print", style=None, **kwargs):
-        logger.info(f"Message: {content}")
+        logger.info(f"Message: {str(content)}")
         self.queue.put(UIMessage(kind, content, style, **kwargs))
 
     def drain(self):
-        logger.info("Drain")
+        #logger.info("Drain")
         while not self.queue.empty():
             yield self.queue.get()
