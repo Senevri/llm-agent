@@ -685,6 +685,9 @@ class OpenRouterEndpoint(APIEndpoint):
         logger.info(f"OpenRouter model resolved to: {self.model}")
         return OpenAI(base_url=self.base_url, api_key=self.api_key), self.model
 
+    def _discover_ctx(self) -> int:
+        return discover_context_window(self.base_url, self.model, default=128000, backend="openrouter")
+
 
 # api_endpoint.py  (bottom of file)
 DRIVERS: Dict[str, Type[APIEndpoint]] = {
