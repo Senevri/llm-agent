@@ -817,7 +817,10 @@ class LLMRepl:
 
                 msg = response.choices[0].message
                 assistant_msg = msg.model_dump(exclude_none=True)
-                self.message_logger.info(pformat(assistant_msg))
+                self.message_logger.info(
+                   "Assistant: %s",
+                    pformat(assistant_msg)
+                )
 
                 if msg.tool_calls:
                     with self._state_lock:
