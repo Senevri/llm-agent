@@ -49,8 +49,8 @@ def _coerce_to_type(value: Any, want: str, arg_name: str) -> Any:
                 return int(value.strip())
             except ValueError:
                 pass
-        raise ToolArgumentCoercionError(
-            f"argument '{arg_name}': cannot coerce {value!r} to integer")
+            raise ToolArgumentCoercionError(
+                f"argument '{arg_name}': cannot coerce {value!r} to integer")
 
     if "number" in types and not isinstance(value, bool):
         if isinstance(value, (int, float)):
