@@ -53,8 +53,16 @@ def clean_text(content, msg):
 def normalize_messages( messages, provider):
     normalized = []
 
-    for message in messages:
-        msg = dict(message)
+    for i, message in enumerate(messages):
+        try: 
+            msg = dict(message)
+        except ValueError as err: 
+            logger.error(
+                    "Malformed message at index %d: type=%s value=%r",
+                    i, type(message).__name__, message
+                    )
+            normalized.append({"role": "system", "content": f"ERROR: {str(message)}", "error": "ValueError"})
+            continue # NOTE! THis might be super very unsafe
 
         if provider == "mistral":
             msg.pop("reasoning_content", None)
