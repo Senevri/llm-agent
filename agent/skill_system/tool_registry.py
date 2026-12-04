@@ -43,6 +43,9 @@ def _coerce_to_type(value: Any, want: str, arg_name: str) -> Any:
     if "integer" in types and not isinstance(value, bool):
         if isinstance(value, str):
             try:
+                if value.endswith("'") or value.endswith('"'):
+                    logger.warning(f"Coerce: Strange string formation - {value} - extra quotes")
+                    value = value.strip("'").strip('"') # in case nested quotes - bugfix
                 return int(value.strip())
             except ValueError:
                 pass
