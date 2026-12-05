@@ -472,7 +472,6 @@ def help(repl, *args, **kwargs):
     repl.ui_messages.post(help_text + cmd_help)
 
 def system_prompt_command(repl, *args, **kwargs):
-    console = repl.ui_console
     if len(args) < 1:
         repl.ui_messages.post(f"[blue]Current system prompt[/blue]: {repl.system_prompt}")
         return
@@ -586,6 +585,19 @@ def tools_command(repl, *args, **kwargs):
             else:
                 repl.ui_messages.post("  (none)")
             return
+        elif "call" == args[0]:
+
+            if len(args) < 2:
+                raise ValueError("Usage: /tools call <tool> [key=value ...]")
+
+            kwargs = dict([
+                    arg.split("=", 1)
+                    for arg in args[2:]
+                    if "=" in arg
+                ])
+
+            return repl.tool_registry.execute(args[1], **kwargs)
+
 
     # repl.ui_messages.post("[yellow]Available skills:[/yellow]")
     # repl.ui_messages.post(repl.skills_manager.get_catalog_summary())
@@ -713,14 +725,21 @@ def get_config_representation(repl):
     cfg.update(repl_representation)
     return cfg
 def save_config(repl, *args, **kwargs):
-    repl_representation = get_config_representation(repl)
 
+    if args:
+        conf_path = Path(args[0])
+    else:
+        conf_path = Path(Path.cwd() / "llm_repl.yaml")
     # repl.ui_messages.post(Markdown(f"```yaml\n{yaml.dump(repl_representation)}\n```"))
-    with open(Path.cwd() / "llm_repl.yaml", "w") as f:
+    repl_representation = get_config_representation(repl)
+    with open(conf_path, "w") as f:
         yaml.dump(repl_representation, f)
 
 def load_config(repl, *args, **kwargs) -> Optional[LLMBackend] :
-    conf_path = Path(Path.cwd() / "llm_repl.yaml")
+    if args:
+        conf_path = Path(args[0])
+    else:
+        conf_path = Path(Path.cwd() / "llm_repl.yaml")
     conf = {}
     if conf_path.is_file():
         with open(conf_path, "r") as f:
@@ -739,7 +758,7 @@ def load_config(repl, *args, **kwargs) -> Optional[LLMBackend] :
 
     if conf:
         for k, v in conf.items():
-            if k in ["aliases", "api"]:
+            if k in ["api"]:
                 continue
             repl.__dict__[k] = v if v is not None else repl.__dict__.get(k, None)
     if repl.__dict__.get("enabled_tools"):
