@@ -37,9 +37,13 @@ logger = setup_logging("Backend", level="INFO", log_dir=Path(LOG_DIR))
 
 
 def find_yaml_path(config_file):
-    path = SOURCE_PATH / config_file
-    if path.exists():
-        return path
+    candidates = [
+        SOURCE_PATH / config_file,
+        SOURCE_PATH.parent / "data" / config_file
+    ]
+    for path in candidates:
+        if path.exists():
+            return path
     return [p for p in Path(SOURCE_PATH.parent).rglob(config_file)][0]
 
 

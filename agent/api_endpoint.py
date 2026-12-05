@@ -20,7 +20,7 @@ if SCRIPT_DIR not in sys.path:
 from custom_logger import setup_logging
 from model_catalog import MODEL_CATALOGS
 from get_ip import get_gateway_ip
-from endpoint_config import BackendConfig, ProxyConfig
+from endpoint_config import BackendConfig, ProxyConfig, CONFIG_PATH
 from llm_utils import discover_context_window
 
 logger = setup_logging(__name__) # Could use unifiedagent
@@ -591,7 +591,7 @@ class AIHordeEndpoint(APIEndpoint):
 
         # if not self.api_key:
         #     raise RuntimeError("AIHORDE_API_KEY not set.")
-        self.base_url = self.base_url or ProxyConfig().from_file("backend.yaml").backend(name="aihorde").base_url
+        self.base_url = self.base_url or ProxyConfig().from_file(CONFIG_PATH).backend(name="aihorde").base_url
         self.api_key = kwargs.get("api_key")
 
         self.ctx_size = 8192
@@ -701,15 +701,28 @@ BACKEND_MAP:Dict[str, type[APIEndpoint]] = {
 }
 
 
+candidates = [
+    Path.cwd() / "backend.yaml",
+    CONFIG_PATH
+]
+try:
+    conf_path = next(c for c in candidates if c.exists())
+except Exception as ex:
+    logger.error ("No backend.yaml found!")
+
+
 DRIVERS: Dict[str, Type[APIEndpoint]] = {
 }
 
+
 DRIVERS.update(
     {conf.name: BACKEND_MAP[conf.type]
-     for conf in ProxyConfig.from_file(Path.cwd() / "backend.yaml").backends})
+     for conf in ProxyConfig.from_file(conf_path).backends})
+
+# logger.debug(DRIVERS)
 
 def build_endpoint(cfg: BackendConfig) -> APIEndpoint:
-    cls = DRIVERS.get(cfg.type)
+    cls = DRIVERS.get(cfg.name)
     if not cls:
         raise ValueError(f"Unknown backend type {cfg.type!r} (name={cfg.name})")
     return cls.from_config(cfg)
@@ -718,7 +731,7 @@ def build_all(settings: ProxyConfig) -> Dict[str, APIEndpoint]:
     return {b.name: build_endpoint(b) for b in settings.backends}
 
 if __name__ == "__main__":
-    settings = ProxyConfig.from_file(Path.cwd() / "backend.yaml")
+    settings = ProxyConfig.from_file(conf_path)
     endpoints = build_all(settings)
 
 

@@ -18,7 +18,7 @@ profile_worker:
 """
 
 class LazyInitBackend():
-    def __init__(self, backend, model:str | None):
+    def __init__(self, backend, model:str | list | None):
         self.api = None
         self.name = backend
         self.model = model
@@ -40,8 +40,8 @@ class LazyInitBackend():
                 for m in self.model:
                     model = self.api.find_model(m)
                     if model: break
-                self.model = model
-            self.api.model = self.model
+                self.model = model or None
+            self.api.model = self.model or self.api.model
         return self.api._get_endpoint()
 
 class TaskRouter:
@@ -60,7 +60,7 @@ class TaskRouter:
 
         self.task_defaults:dict[str, LazyInitBackend | LLMBackend] = {
             "chat": LazyInitBackend(primary_backend, model = primary_model),
-            "profile_repair": LazyInitBackend("mistral", {["ministral,", "codestral"]})
+            "profile_repair": LazyInitBackend("mistral", ["ministral", "codestral"])
         }
 
     def get_task_backend(self, task_name: str):

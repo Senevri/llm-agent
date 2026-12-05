@@ -23,6 +23,12 @@ def _expand(value: Any) -> Any:
         return [_expand(v) for v in value]
     return value
 
+SOURCE_PATH = Path(__file__).resolve().parent
+PROJECT_ROOT = SOURCE_PATH.parent
+
+#added env just in case
+CONFIG_PATH = os.getenv("BACKEND_CONFIG_PATH", PROJECT_ROOT / "data" / "backend.yaml")
+
 
 # endpoint_config.py
 @dataclass

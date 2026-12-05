@@ -1722,6 +1722,7 @@ def create_tool_registry(repl: LLMRepl) -> ToolRegistry:
 
     # The definitions in agent_tools are the source of truth for the
     # core, internet, tmux, and context tools.
+    definitions = list(BASE_TOOL_SCHEMAS)
 
     _jobmgr = JobManager(repl)
 
@@ -1732,6 +1733,7 @@ def create_tool_registry(repl: LLMRepl) -> ToolRegistry:
         task.stop()
         repl.loop_task = None
         return "Loop task stopped."
+
 
     # Bind REPL-specific functions to this instance.
     repl_functions = {
