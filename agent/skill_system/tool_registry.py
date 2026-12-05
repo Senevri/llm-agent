@@ -238,6 +238,18 @@ def resolve_allowed_path(path: str, roots: list[Path]) -> Path:
 
     raise PathAccessError(f"Path outside permitted workspace: {path}\nAllowed root paths: {roots}")
 
+def _check_aliases(kwargs, tool):
+    aliases = getattr(tool, "__tool_aliases__", {})
+    for key in list(kwargs):
+        if key in aliases:
+            target = aliases[key]
+            if target in kwargs:
+                raise ValueError(
+                    f"Both alias '{key}' and canonical parameter '{target}' provided"
+                )
+            kwargs[target] = kwargs.pop(key)
+    return kwargs
+
 class ToolRegistry:
     """Registry for managing and dispatching agent tools."""
     def __init__(self):
@@ -326,6 +338,8 @@ class ToolRegistry:
             missing = [p for p in required if p not in kwargs]
             if missing:
                 return f"Error: Tool '{tool_name}' is missing required arguments: {missing}"
+
+            kwargs = _check_aliases(kwargs, tool)
 
             # Coerce arguments to declared schema types before dispatch.
             try:

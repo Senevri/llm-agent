@@ -577,6 +577,11 @@ def tool_implementations() -> dict:
         lines = mem.read_lines(start, end)
         numbered = "\n".join(f"{i + start}: {l}" for i, l in enumerate(lines))
         return f"[Lines {start}–{end or '*'}]\n{numbered}"
+    # Sugar
+    _read_line_range.__tool_aliases__ = {
+        "start": "start_line",
+        "end": "end_line"
+    }
 
     def _read_around_pattern(pattern: str, context_lines: int = 5) -> str:
         mem = TOOL_REGISTRY.get("_current")
@@ -590,6 +595,10 @@ def tool_implementations() -> dict:
             return "[edit_tools] No file loaded."
         op = mem.replace_lines(start, end, replacement)
         return f"[edit_tools] {op.summary()}"
+    _replace_lines.__tool_aliases__ = {
+        "start": "start_line",
+        "end": "end_line"
+    }
 
     def _insert_after_line(after_line: int, text: str) -> str:
         mem = TOOL_REGISTRY.get("_current")
@@ -604,6 +613,10 @@ def tool_implementations() -> dict:
             return "[edit_tools] No file loaded."
         op = mem.delete_lines(start, end)
         return f"[edit_tools] {op.summary()}"
+    _delete_lines.__tool_aliases__ = {
+        "start": "start_line",
+        "end": "end_line"
+    }
 
     def _append_text(text: str) -> str:
         mem = TOOL_REGISTRY.get("_current")

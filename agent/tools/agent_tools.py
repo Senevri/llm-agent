@@ -11,7 +11,7 @@ import logging
 
 try:
     from custom_logger import setup_logging
-    logger = setup_logging("AgentTools")
+    logger = setup_logging(colors=True)
 except ImportError:
     logger = logging.getLogger(__name__)
 
@@ -24,6 +24,11 @@ except ImportError:
     if Path(__file__).parent.parent not in sys.path:
         sys.path.insert(0, str(Path(__file__).parent.parent))
 from tools import AGENT_DIR, TOOLS_DIR, WORKSPACE_DIR
+
+# TODO: Migrate from hand-written jinja
+from tools.jinja_tool_creator import create_jinja_tool as create_tool, create_jinja_tool_definition
+jinja_def = create_jinja_tool_definition(create_tool)
+
 try:
     from tools.internet_tools import INTERNET_TOOL_MAP, INTERNET_TOOL_DEFINITION_MAP
 except ImportError as e:
@@ -55,6 +60,9 @@ except ImportError as e:
     # In a real deployment, we'd ensure it's in the same directory or package
     CONTEXT_TOOL_MAP = {}
     CONTEXT_TOOL_DEFINITION_MAP = {}
+
+
+from tools.change_directory import TOOL_DEFS as CHDIR_TOOL_DEFINITIONS, change_directory
 
 
 try:
@@ -414,6 +422,28 @@ def python_repl(code: str) -> str:
     except Exception as e:
         return f"Error: {e}"
 
+
+
+def _schema_boilerplate(schema):
+    return {
+        "type": "function",
+        "function": schema
+    }
+
+# Aliases
+aliases = {
+    "start_line": "start",
+    "end_line": "end"
+ }
+
+# Only handle the culprits
+for fn in [
+    replace_lines_in_file,
+    read_file,
+    read_file_lines
+]:
+    fn.__tool_aliases__ = aliases
+
 # Tool Mapping
 TOOL_MAP = {
     "run_bash": run_bash,
@@ -430,7 +460,9 @@ TOOL_MAP = {
     **CONTEXT_TOOL_MAP,
     "generate_cloud_image": generate_cloud_image,
     "python_repl": python_repl,
-    **EDIT_TOOL_MAP
+    **EDIT_TOOL_MAP,
+    "change_dir": change_directory,
+    "create_jinja_tool": create_tool
 }
 
 bash_description = "Execute a bash command. Use /tmp or /workspace for writes."
@@ -440,11 +472,6 @@ if platform.system() == "Linux":
     TOOL_MAP.update({"install_deb_package": install_deb_package})
     # TOOL_MAP.pop("install_deb_package")
 
-def _schema_boilerplate(schema):
-    return {
-        "type": "function",
-        "function": schema
-    }
 
 # Tool definitions for the LLM
 tools = [
@@ -624,7 +651,10 @@ def add_tool_definitions(tool_defs, tools):
 def build_tool_definitions(*sources):
     tools = []
     for src in sources:
-        add_tool_definitions(src, tools)
+        try:
+            add_tool_definitions(src, tools)
+        except AttributeError as error:
+            logger.error(f"Error building tool definitions. {src=}, {tools=}, {error=}")
     return tools
 
 TOOL_DEFINITIONS = build_tool_definitions(
@@ -633,7 +663,9 @@ TOOL_DEFINITIONS = build_tool_definitions(
     TMUX_TOOL_DEFINITION_MAP.values(),
     CONTEXT_TOOL_DEFINITION_MAP.values(),
     CLOUD_IMAGE_GEN_TOOL_DEFINITION,
-    EDIT_TOOL_DEFINITIONS
+    EDIT_TOOL_DEFINITIONS,
+    CHDIR_TOOL_DEFINITIONS.values(),
+    jinja_def
 )
 
 
@@ -658,7 +690,7 @@ def normalize_tool_schema(tool):
         # AGENT ADDED LIST TO TYPE ARGH Really hope it's valid for toolcalls
         if isinstance(_type, list):
             continue
-                
+
         if _type.endswith(" | null"):
             parameters[k]["type"] = _type.split(" | null")[0]
         else:
@@ -697,7 +729,7 @@ if __name__=="__main__":
     print(Path(rtpath).parent.rmdir())
     print(read_file("test.txt"))
     print(run_bash("rm ./test.txt", cwd=Path.cwd()))
-    #print(json.dumps(TOOL_DEFINITIONS))
+    print(json.dumps(TOOL_DEFINITIONS))
 # Moved test to tests; have not tested since.
 
 

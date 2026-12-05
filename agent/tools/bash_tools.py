@@ -20,9 +20,8 @@ if project_root not in sys.path:
 from tools import WORKSPACE_DIR
 from llm_utils import decode_output
 import re
-
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
-logger = logging.getLogger("BashAgentTools")
+from custom_logger import setup_logging
+logger = setup_logging()
 
 TOOL_TIMEOUT = int(os.getenv("AGENT_TOOL_TIMEOUT", "60"))
 MAX_OUTPUT_LENGTH = int(os.getenv("AGENT_MAX_OUTPUT_LENGTH", "20000"))
@@ -121,7 +120,7 @@ def _format_subprocess_result(result: subprocess.CompletedProcess) -> str:
     """Helper to keep output formatting DRY (Don't Repeat Yourself)."""
     returncode_str = f"[exit={result.returncode}]"
     output_tuple = (
-            decode_output(result.stdout or b""), 
+            decode_output(result.stdout or b""),
             decode_output(result.stderr or b"")
             )
 

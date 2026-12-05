@@ -11,7 +11,9 @@ import re
 import subprocess
 import time
 
-logger = logging.getLogger("TmuxAgentTools")
+from custom_logger import setup_logging
+logger = setup_logging()
+
 
 # --- Configuration (module-level, from env) ---
 TMUX_BIN = os.getenv("AGENT_TMUX_BIN", "tmux")

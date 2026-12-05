@@ -122,6 +122,12 @@ class ToolRunner:
             name = getattr(tc.function, "name", "")
             args = {"state":"not loaded"}
             try:
+                logger.debug(
+                    "Tool arguments: name=%s length=%d raw=%r",
+                    tc.function.name,
+                    len(tc.function.arguments or ""),
+                    tc.function.arguments,
+                )
                 args = json.loads(tc.function.arguments or "{}")
                 if not isinstance(args, dict):
                     raise ValueError("Tool arguments must be a JSON object.")
