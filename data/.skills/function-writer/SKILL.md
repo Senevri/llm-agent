@@ -1,6 +1,6 @@
 ---
 name: function-writer
-description: Writes a single function, properly
+description: how to write a function properly
 compatibility:
 metadata:
   version: "1.0.0"
@@ -8,7 +8,7 @@ metadata:
 ---
 # Function Writer
 
-To write a function the right way.
+good habits for function writing
 
 ## Instructions
  - Analyze the need for a function and what it should do.

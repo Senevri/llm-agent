@@ -1,10 +1,3 @@
-
----
-
-### 2. The Upgraded Python Script (`skill_tool.py`)
-Replace your existing script with this version. It includes a **much better template** that guides the LLM, and the validator now actively checks for the presence of `## Instructions` and `## Description` sections, giving the LLM actionable feedback if it forgets them.
-
-```python
 #!/usr/bin/env python3
 """Scaffold and validate skills.
 

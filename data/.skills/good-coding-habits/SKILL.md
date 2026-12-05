@@ -11,14 +11,13 @@ description: >
 
 ## When to Apply
 
-Use this skill whenever you are about to write or modify code in the
-WordGoblin project, particularly when:
+Use this skill whenever you are about to write or modify code in a project, particularly when:
 
 - Adding a new method or class
 - Refactoring an existing function
 - Changing a public API
 - Preparing data structures for pickling / caching
-- Introducing a new module or goblin
+- Introducing a new module or class
 
 ## Workflow
 
@@ -70,23 +69,21 @@ Run the tests and confirm they fail (or that the regression test fails).
 
 ### Pickling / Caching
 
-When preparing a goblin for pickling:
+When preparing a class for pickling:
 
 - Ensure all mutable state is serialisable (no file handles, locks, etc.)
 - Document which attributes are loaded vs. rebuilt at unpickle time
 - If a cache is rebuilt (e.g. `build_sampling_cache()`), make that
   explicit in the class docstring
 
-### Goblin Architecture
+### class Architecture
 
-- Each goblin should expose a simple, inspectable interface
-- Goblins operate on shared data structures; they do not need to
-  understand everything
+- Each class should expose a simple, inspectable interface
 - Prefer composition over inheritance
 
 ### Testing Conventions
 
-- Use `pytest` fixtures for shared goblin instances
+- Use `pytest` fixtures for shared class instances
 - Name test functions `test_<method>_<scenario>`
 - Keep tests deterministic where possible; seed `random` when needed
 

@@ -1,12 +1,12 @@
+---
+name: software_rnd_best_practices
+description: Instruction for best practices in python development. Use when implementing, modifying, debugging, testing, or evaluating code, particularly during exploratory R&D
+---
+
 # Software R&D Best Practices for Python
 
 ## Overview
 This skill provides concise guidance on modern software research and development (R&D) best practices for Python, focusing on **KISS**, **DRY**, **TDD**, **version control**, **modularity**, and **functional programming**. It emphasizes practicality and modularity, ensuring only relevant bits are loaded when needed.
-
----
-name: python-rnd
-description: Practical guidance for Python software development and research. Use when implementing, modifying, debugging, testing, or evaluating Python code, particularly during exploratory R&D.
----
 
 ## Instructions
 

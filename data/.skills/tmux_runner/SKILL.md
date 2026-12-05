@@ -1,6 +1,8 @@
 ---
-Name: Tmux Runner
-Description: A skill to execute long-running commands in a detached tmux session, allowing the agent to monitor progress and interact with the process over time.
+Name: tmux-runner
+Description: >
+  A skill to execute long-running commands in a detached tmux session,
+  allowing the agent to monitor progress and interact with the process over time.
 Version: 1.0.0
 Author: Agent
 Category: execution

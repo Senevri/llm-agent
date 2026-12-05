@@ -1,6 +1,8 @@
 ---
 name: handoff-management
-description: Keeps task state in NOTES.md so work survives context trimming. Use at the start of every multi-step task and after each completed step.
+description: >
+   Keep task state in NOTES.md so work survives context trimming.
+   Use at the start of every multi-step task and after each completed step.
 ---
 
 # Handoff

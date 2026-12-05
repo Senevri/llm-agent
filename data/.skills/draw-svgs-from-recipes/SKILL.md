@@ -1,5 +1,5 @@
 ---
-name: agentic-drawing-skill
+name: draw-svgs-from-recipes
 description: "A skill that can draw diagrams, flowcharts, and other types of diagrams using agentic techniques."
 ---
 
@@ -83,7 +83,7 @@ For complex geometric tasks, the agent SHOULD use the `toolkit.js` via `eval`.
 
 ### Example: Tactical Map Generation
 ```javascript
-import { Toolkit } from '/home/sandboxuser/.omp/agent/managed-skills/agentic-drawing-skill/toolkit.js';
+import { Toolkit } from '/SKILLS_DIR/draw-svgs-from-recipes/toolkit.js';
 const scene = new Toolkit.Scene(200, 200, 20);
 const pos = Toolkit.Grid.gridToPixel(1, 1, 20);
 scene.add(`<circle cx="${pos.cx}" cy="${pos.cy}" r="8" fill="blue" />`);
@@ -101,7 +101,7 @@ For complex geometric tasks, the agent SHOULD use the `toolkit.js` via `eval`.
 
 ### Example Usage in `eval`
 ```javascript
-import { Toolkit } from '/home/sandboxuser/.omp/agent/managed-skills/agentic-drawing-skill/toolkit.js';
+import { Toolkit } from 'SKILLS_DIR/draw-svgs-from-recipes/toolkit.js';
 const pts = Toolkit.getPoints(50, 50, 40, 6);
 console.log(`<polygon points="${pts}" />`);
 ```
@@ -124,8 +124,8 @@ To avoid "blind coding," the agent SHOULD use the `Rasterizer` to verify output 
 
 ### Example
 ```javascript
-import { Toolkit } from '/home/sandboxuser/.omp/agent/managed-skills/agentic-drawing-skill/toolkit.js';
-import { Rasterizer } from '/home/sandboxuser/.omp///rasterizer.js';
+import { Toolkit } from '/SKILLS_DIR/draw-svgs-from-recipes/toolkit.js';
+import { Rasterizer } from '/SKILLS_DIR/draw-svgs-from-recipes/rasterizer.js';
 
 const scene = new Toolkit.Scene(200, 200, 10);
 scene.add(`<circle cx="100" cy="100" r="50" fill="red" />`);

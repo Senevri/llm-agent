@@ -1,6 +1,6 @@
 ---
 name: micro_ops
-description: atomic tools in script format
+description: "list of tools in a python script: grep, json_get, json_validate, count, exists, math, shell_report"
 ---
 
 
