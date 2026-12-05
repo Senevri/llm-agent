@@ -1,15 +1,46 @@
 import fnmatch
 from typing import Optional
 
-from backend import LLMBackend
+from backend import LLMBackend, OpenAI, EndpointError
 from model_catalog import get_all_models
 from custom_logger import setup_logging
 from llm_utils import normalize_messages
 
 logger = setup_logging("TaskRouter", level="INFO")
 
+# define stuff in yaml and accont for in routing
+# TODO: WIP
+TASK_PREFS = """
+compress:
+    context_length: 16384
+profile_worker:
+    model: *lfm3*
+"""
+
+class LazyInitBackend():
+    def __init__(self, backend, model:str | None):
+        self.api = None
+        self.name = backend
+        self.model = model
+
+    @property
+    def endpoint(self):
+        return self._get_endpoint()
+
+    def get_client(self):
+        self._get_endpoint() # Init magic
+        return self.api.get_client()
+
+    def _get_endpoint(self):
+        if self.api:
+            return self.api.endpoint
+        self.api = LLMBackend(self.name)
+        if self.model is not None:
+                    self.api.model = self.model
+        return self.api._get_endpoint()
+
 class TaskRouter:
-    def __init__(self, primary_backend=None, primary_model=None):
+    def __init__(self, primary_backend=None, primary_model: str | None=None):
         self.available_models = get_all_models()
         self.primary_backend = primary_backend
         self.primary_model = primary_model
@@ -17,12 +48,15 @@ class TaskRouter:
         self.task_default_models = {
             "backends": ["koboldcpp", "llamacpp", "ollama"],
             "models": [
-                "*lfm*", "*qwen*[0-2]b*", "*ling-3*",
-                "*gemma-4-e4b*", "*gemma-4-e2b*", "*pico*",
-                "*edge*", "*1b*"],
+                "*lfm3*", "*qwen*[0-2]b*", "*ling-3*",
+                "*gemma-4-e4b*", "*gemma-4-e2b*", "phi4-mini*", "*pico*",
+                "*edge*", "*lfm*", "*1b*"],
         }
 
-        self.task_defaults = {}
+        self.task_defaults:dict[str, LazyInitBackend | LLMBackend] = {
+            "chat": LazyInitBackend(primary_backend, model = primary_model),
+            "profile_repair": LazyInitBackend("mistral", primary_model)
+        }
 
     def get_task_backend(self, task_name: str):
         backend = self.task_defaults.get(task_name)
@@ -65,12 +99,14 @@ class TaskRouter:
 
         backend = self.get_task_backend(task)
         client, model = backend.endpoint.get_client()
-        logger.info(f"Using backend '{backend.backend}' with model '{model}' for task '{task}'")
-        if "reasoning_effort" in kwargs and backend.backend == "aihorde":
+        if not client or not isinstance(client, OpenAI):
+            raise EndpointError(f"Could not get a valid client! {(task, client, kwargs)}")
+        logger.info(f"Using backend '{backend.name}' with model '{model}' for task '{task}'")
+        if "reasoning_effort" in kwargs and backend.name == "aihorde":
             kwargs.pop("reasoning_effort", None)
 
         messages = kwargs.pop("messages", [])
-        messages = normalize_messages(messages, backend.backend)
+        messages = normalize_messages(messages, backend.name)
         return client.chat.completions.create(messages=messages, model=model, **kwargs)
 
 
@@ -78,7 +114,7 @@ def main():
     router = TaskRouter()
     task_name = "compress"
     backend = router.get_task_backend(task_name)
-    print(f"Task '{task_name}' is assigned to backend '{backend.backend}' with model '{backend.model}'")
+    print(f"Task '{task_name}' is assigned to backend '{backend.name}' with model '{backend.model}'")
     response = router.create("compress", messages=[{"role": "user", "content": "Hello, world!"}],
                              reasoning_effort="none", temperature=0.5, max_tokens=100)
     print(response)

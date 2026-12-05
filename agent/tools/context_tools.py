@@ -11,8 +11,9 @@ logger = logging.getLogger("ContextTools")
 # --- Configuration ---
 CONTEXT_FILES = {
     "memory": "memory.md",
-    "plan": "plan.md",
-    "todo": "todo.md"
+    "plan"  : "plan.md",
+    "todo"  : "todo.md",
+    "gist"  : "gist.md" # Implemented as skill
 }
 
 # --- Memory compression ---

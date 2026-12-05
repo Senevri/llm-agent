@@ -689,18 +689,24 @@ class OpenRouterEndpoint(APIEndpoint):
         return discover_context_window(self.base_url, self.model, default=128000, backend="openrouter")
 
 
-# api_endpoint.py  (bottom of file)
-DRIVERS: Dict[str, Type[APIEndpoint]] = {
+BACKEND_MAP:Dict[str, type[APIEndpoint]] = {
     "ollama":        OllamaApiEndpoint,
     "ollama_cloud":  OllamaCloudEndpoint,
     "mistral":       MistralApiEndpoint,
     "koboldcpp":     KoboldCppApiendpoint,
     "llamacpp":      LlamaApiEndpoint,
     "openai":        OpenAIEndpoint,
-    "groq":          OpenAIEndpoint,
     "aihorde":       AIHordeEndpoint,
     "openrouter":    OpenRouterEndpoint,
 }
+
+
+DRIVERS: Dict[str, Type[APIEndpoint]] = {
+}
+
+DRIVERS.update(
+    {conf.name: BACKEND_MAP[conf.type]
+     for conf in ProxyConfig.from_file(Path.cwd() / "backend.yaml").backends})
 
 def build_endpoint(cfg: BackendConfig) -> APIEndpoint:
     cls = DRIVERS.get(cfg.type)
@@ -725,5 +731,4 @@ if __name__ == "__main__":
                 print(m)
             print(ep.get_model())
 
-
-BACKEND_MAP = DRIVERS
+# api_endpoint.py  (bottom of file)

@@ -49,56 +49,17 @@ def clean_text(content, msg):
         return content.replace("\0", "<NUL>")
     return content
 
+OAI_ALLOWED_KEYS = [
+        k.strip() for k in
+        "role, content, name, tool_calls, tool_call_id, refusal, audio, function_call".split(",")
+        ]
 
-def normalize_messages( messages, provider):
-    normalized = []
-
-    for i, message in enumerate(messages):
-        try:
-            msg = dict(message)
-        except ValueError as err:
-            logger.error(
-                    "Malformed message at index %d: type=%s value=%r",
-                    i, type(message).__name__, message
-                    )
-            normalized.append({"role": "system", "content": f"ERROR: {str(message)}", "error": "ValueError"})
-            continue # NOTE! THis might be super very unsafe
-
-        if provider == "mistral":
-            msg.pop("reasoning_content", None)
-
-        if content:=msg.get("content"):
-            if isinstance(content, str):
-                content = clean_text(content, msg)
-            elif isinstance(content, list):
-                content = [
-                    {**part, "text": clean_text(part["text"])}
-                    if (
-                        isinstance(part, dict)
-                        and isinstance(part.get("text"), str)
-                        )
-                    else part
-                    for part in content
-                ]
-            msg["content"] = content
-        normalized.append(msg)
-
-    return normalized
-
-
-def discover_candidate_dir(start: Path, test: Path):
-    candidate_dir = start
-    for i in range(0,4):
-        if (candidate_dir / test).is_dir():
-            return candidate_dir
-        candidate_dir = candidate_dir.parent
-    return candidate_dir
 
 # TODO: Migrate messages from plain dicts to this dataclass
 @dataclass
 class Message:
     role: str
-    content: str
+    content: str # | list[dict] | None
     timestamp: float = field(default_factory=time.time)
     send_time: float | None = None
     params: dict = field(default_factory=dict)
@@ -111,6 +72,86 @@ class Message:
             "send_time": self.send_time,
             "params": self.params,
         }
+
+    # slower, compatible
+    def __iter__(self):
+        return iter(self.to_dict().items())
+
+
+def _normalize_message_to_openai_dict(message: dict, extra_keys = []) -> dict:
+    # if isinstance(message, Message):
+    #     message = message.to_dict()
+    allowed_keys = extra_keys + OAI_ALLOWED_KEYS
+    return {k:v for k, v in message.items() if k in allowed_keys}
+
+def normalize_to_openai_dict(messages) -> list[dict]:
+    normalized = []
+    for message in messages:
+        if isinstance(message, Message):
+            message = message.to_dict()
+        message = {k:v for k, v in message.items() if k in OAI_ALLOWED_KEYS}
+        normalized.append(message)
+    return normalized
+
+def _future_n_t_o_d(messages) -> list[dict]:
+    # def normalize_to_openai_dict(messages) -> list[dict]:
+    allowed_keys = {
+        "role", "content", "name",
+        "tool_calls", "tool_call_id",
+        "refusal", "audio",
+        "function_call",
+    }
+
+    return [
+        {k: v for k, v in message.items() if k in allowed_keys}
+        for message in (
+            msg.to_dict() if isinstance(msg, Message) else msg
+            for msg in messages
+        )
+    ]
+
+def normalize_messages( messages, provider):
+    normalized = []
+
+    for i, message in enumerate(messages):
+        try:
+            msg = dict(message)
+        except (TypeError, ValueError) as err:
+            raise ValueError(
+                    "Malformed message at index %d: type=%s value=%r",
+                    i, type(message).__name__, message
+                    )
+            # normalized.append({"role": "system", "content": f"ERROR: {str(message)}", "error": "ValueError"})
+            # continue # NOTE! THis might be super very unsafe
+        extra_keys = ["reasoning_content"] if provider not in ["mistral"] else []
+        msg = _normalize_message_to_openai_dict(msg, extra_keys)
+        assert msg
+        if content:=msg.get("content"):
+            if isinstance(content, str):
+                content = clean_text(content, msg)
+            elif isinstance(content, list):
+                content = [
+                    {**part, "text": clean_text(part["text"], msg)}
+                    if (
+                        isinstance(part, dict)
+                        and isinstance(part.get("text"), str)
+                        )
+                    else part
+                    for part in content
+                ]
+            msg["content"] = content
+        normalized.append(msg)
+    return normalized
+
+
+def discover_candidate_dir(start: Path, test: Path):
+    candidate_dir = start
+    for i in range(0,4):
+        if (candidate_dir / test).is_dir():
+            return candidate_dir
+        candidate_dir = candidate_dir.parent
+    return candidate_dir
+
 
 @dataclass
 class UsageTracker:
@@ -590,6 +631,10 @@ except ImportError:
         return True, None, []
 
 if __name__ == "__main__":
+
+    msg = Message("user", "testing testing")
+    print(dict(msg))
+    exit()
     # Example usage of discover_context_window for different backends
 
     print("Ollama context window:", discover_context_window("http://localhost:11434/v1", "mistral-small-latest", backend="ollama"))

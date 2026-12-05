@@ -20,7 +20,7 @@ import threading
 from typing import Any, Callable, Dict, List, Optional
 
 from custom_logger import setup_logging
-from llm_utils import normalize_messages, estimate_tokens
+from llm_utils import normalize_messages, estimate_tokens, Message, normalize_to_openai_dict
 from compress import Compressor
 from skill_system.tool_registry import ToolCallResult
 
@@ -44,7 +44,7 @@ def find_nuls(value, path="request"):
 
 def request_chat_completion(
         state,
-        messages: List[Dict[str, Any]],
+        messages: List[Dict[str, Any] | Message],
         tools=None,
         tool_choice=None,
         temperature=None,
@@ -78,6 +78,7 @@ def request_chat_completion(
             max_tokens=max_tokens
         )
     # fails if no client, ofc.
+    # TODO: taskrouter with "chat"
     return state.client.chat.completions.create(
         model=state.model,
         temperature=temperature,
@@ -141,8 +142,8 @@ class ToolRunner:
                 logger.debug("full args: %s", args)
 
                 self.ui_post(f"  [blue]tool:[/blue] {name}({preview})")
-
-                result = self.state.tool_registry.execute(name, **args)
+                tr = self.state.tool_registry
+                result = tr.execute(name, **args)
 
                 if result is None:
                     result = "Error: tool returned no result (None)."
@@ -158,7 +159,9 @@ class ToolRunner:
 
             except Exception as e:
                 logger.exception("Tool %s failed", name)
-                content = f"Error executing tool {name} with args {args}: {e}"
+                content = (f"Error executing tool {name} with args {args}: {e}"
+                           f"Parameters: \n{tr.get_parameter_help(name)}"
+                           )
 
             # Always return a result, including for malformed arguments and errors.
             results.append(ToolCallResult(tool_call_id=tc.id, name=name, content=content))

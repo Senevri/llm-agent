@@ -287,7 +287,7 @@ class Compressor:
             return ""
         content = self.prompt_gen.generate_prompt("message_compression")
         content = content.replace("{max_tokens}", str(max_tokens))
-        logger.info(f"Completing with {backend.backend}/{model}")
+        logger.info(f"Completing with {backend.name}/{model}")
         request = [
             {"role": "system", "content": content},
             {"role": "user", "content": "\n\n".join(sections)}

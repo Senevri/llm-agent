@@ -17,7 +17,7 @@ from httpx2 import ConnectError, HTTPError
 
 from tools import WORKSPACE_DIR
 from llm_utils import _role, Message
-from backend import BACKEND_MAP, LLMBackend
+from backend import DRIVERS, LLMBackend
 from custom_logger import setup_logging
 
 logger = setup_logging("SlashCommands")
@@ -488,14 +488,12 @@ def backend_command(repl, *args, **kwargs):
     except AttributeError:
         old_backend = [repl.backend, None, None, None]
 
-    console = repl.ui_console
-
     if len(args) < 1:
-        repl.ui_messages.post(f"availabe backends: {', '.join(BACKEND_MAP.keys())} (default: {repl.backend})")
+        repl.ui_messages.post(f"available backends: {', '.join(DRIVERS.keys())} (default: {repl.backend})")
         return
     with repl._state_lock:
-        if args[0] not in BACKEND_MAP.keys():
-            repl.ui_messages.post(f"[red]Backend {args} not found in {BACKEND_MAP.keys()}[/red]")
+        if args[0] not in DRIVERS.keys():
+            repl.ui_messages.post(f"[red]Backend {args} not found in {DRIVERS.keys()}[/red]")
             return
         repl.backend = args[0]
         try:
@@ -635,6 +633,9 @@ def task_command(repl, *args, **kwargs):
                 delay_length = kwargs["delay"]
                 if delay_length.isnumeric():
                     delay_length = int(delay_length)
+                else:
+                    repl.ui_messages.post("[red]Invalid argument: Must  be delay in seconds[/red]")
+                    return
                     #repl.loop_task.set_end(datetime.now() + timedelta(seconds=delay_length))
                 message = Message("user", task_text)
                 message.send_time = time.time() + delay_length
@@ -646,9 +647,9 @@ def task_command(repl, *args, **kwargs):
             repl.ui_messages.post(f"  - {idx}: {task['task'][:60]}")
 
 
+
 def config_command(repl, *args, **kwargs):
-    get_config_representation(repl)
-    console = repl.ui_console
+    cfg = get_config_representation(repl)
     if "save" in args:
         save_config(repl)
         repl.ui_messages.post("[yellow]Config saved.[/yellow]")
@@ -665,6 +666,7 @@ def config_command(repl, *args, **kwargs):
                 repl.api.update_context_limit(int(v))
                 repl._trim_context(int(v))
             repl.tasks = v if k == "todos" else repl.tasks
+            repl.config[k] = _coerce(v)
     else:
         repl.ui_messages.post("[yellow]Config:[/yellow]")
         yaml_str = yaml.dump(repl.config).replace("[", r"\[").replace("]", r"\]")
@@ -706,8 +708,10 @@ def get_config_representation(repl):
                 "base_url",
                 ]
             }
-    repl.config = repl_representation
-    return repl_representation
+    #repl.config = repl_representation
+    cfg = repl.config or {}
+    cfg.update(repl_representation)
+    return cfg
 def save_config(repl, *args, **kwargs):
     repl_representation = get_config_representation(repl)
 
@@ -764,7 +768,7 @@ def load_config(repl, *args, **kwargs) -> Optional[LLMBackend] :
             repl.aliases[k] = v
     if not os.getenv("DEBUG", "false").lower() == "true":
         repl.api.logger.setLevel(logger.level)
-    repl.backend = repl.api.backend
+    repl.backend = repl.api.name
     repl.current_role = conf.get("role", repl.current_role)
     return repl.api
 

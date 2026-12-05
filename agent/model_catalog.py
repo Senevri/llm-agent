@@ -182,7 +182,8 @@ MODEL_CATALOGS = {
     "llamacpp": list_llamacpp_models,
     "openai": list_openai_models,
     "aihorde": list_aihorde_models,
-    "openrouter": list_openrouter_models
+    "openrouter": list_openrouter_models,
+    "beavernet": list_openai_models
 }
 
 RAW_FETCHERS = {
@@ -193,6 +194,7 @@ RAW_FETCHERS = {
     "openai":     get_openai_models,
     "aihorde":    get_aihorde_models,
     "openrouter": get_openrouter_models,
+    "beavernet":  get_openai_models
 }
 
 

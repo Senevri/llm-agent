@@ -11,9 +11,12 @@ from dotenv import load_dotenv
 from get_ip import get_gateway_ip
 from llm_utils import (UsageTracker, discover_candidate_dir,
                        discover_context_window)
-from api_endpoint import APIEndpoint, BACKEND_MAP, build_endpoint, ProxyConfig, BackendConfig, DRIVERS
+from api_endpoint import APIEndpoint, build_endpoint, ProxyConfig, BackendConfig, DRIVERS
 
 from openai import OpenAI
+
+class EndpointError(Exception):
+    pass
 
 SOURCE_PATH = Path(__file__).parent.resolve()
 if SOURCE_PATH not in sys.path:
@@ -42,7 +45,7 @@ def find_yaml_path(config_file):
 
 class LLMBackend:
     def __init__(self, backend: str = "mistral", config_file: str = "backend.yaml", model: str = "", defer_init: bool = False, port: Optional[int] = None):
-        self.backend = backend
+        self.name = backend
         self._settings: Optional[ProxyConfig] = None
         self._yaml_path = find_yaml_path(config_file)
         assert self._yaml_path.exists()
@@ -65,7 +68,7 @@ class LLMBackend:
     def _get_endpoint(self):
         # Only pass non-None overrides so YAML isn't clobbered by "http://localhost"
         return self.switch(
-            self.backend,
+            self.name,
             model=self.model,
             base_url=self.base_url,
             port=self.port,
@@ -87,6 +90,11 @@ class LLMBackend:
             if model in str(_m):
                 return m
         return None
+
+    # Backwards compatibility
+    @property
+    def backend(self) -> str:
+        return self.name
 
     @property
     def available_models(self) -> list[str]:
@@ -120,7 +128,7 @@ class LLMBackend:
         /backend ollama model=qwen2:7b        -> switch("ollama", model="qwen2:7b")
         /backend llamacpp port=1234 base_url=x -> switch("llamacpp", port="1234", base_url="x")
         """
-        self.backend = backend
+        f = backend
         self._last_overrides = dict(overrides)
 
         cfg = self._resolve_config(backend, overrides)
@@ -189,7 +197,7 @@ class LLMBackend:
         """Initializes the correct endpoint, discovers context, and returns the client."""
 
         if not self.endpoint:
-            raise ValueError(f"Unsupported backend: {self.backend}")
+            raise ValueError(f"Unsupported backend: {self.name}")
         self.model = self.endpoint.model
         # 2. Discover context window (this updates the usage tracker)
         # Note: Removed `backend=self.backend` kwarg unless your discover_context_window explicitly requires it
@@ -200,7 +208,7 @@ class LLMBackend:
                     self.endpoint.base_url,
                     model=self.endpoint.model,
                     default=self.endpoint.ctx_size,
-                    backend=self.backend
+                    backend=self.name
                 )
             #logger.warn(self.usage.context_limit)
         except Exception as e:
@@ -209,7 +217,7 @@ class LLMBackend:
                 f"Values: base_url={self.endpoint.base_url}, "
                 f"model={self.endpoint.model}, "
                 f"default={self.endpoint.ctx_size}, "
-                f"backend={self.backend}")
+                f"backend={self.name}")
             self.usage.context_limit = self.endpoint.ctx_size  # Fallback to default
         logger.info(f"Context window set to: {self.usage.context_limit}")
         self.context_limit = self.usage.context_limit
@@ -260,13 +268,13 @@ if __name__ == "__main__":
 
 
         if not llm_backend.endpoint:
-            raise ValueError(f"Unsupported backend: {llm_backend.backend}")
+            raise ValueError(f"Unsupported backend: {llm_backend.name}")
         print(f"Context window: {llm_backend.context_limit} tokens")
         llm_backend.context_limit = discover_context_window(
             llm_backend.endpoint.base_url,
             model=llm_backend.endpoint.model,
             default=llm_backend.endpoint.ctx_size,
-            backend=llm_backend.backend)
+            backend=llm_backend.name)
         client, resolved_model = llm_backend.get_client()
         print(f"Using model: {resolved_model}")
         print(f"Base URL: {str(llm_backend.endpoint.base_url)}")

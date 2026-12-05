@@ -30,7 +30,7 @@ if Path(__file__).parent not in sys.path:
 from openai_error_handling import classify_api_error, Action
 from llm_utils import estimate_tokens, normalize_messages, UsageTracker
 from custom_logger import setup_logging
-from backend import LLMBackend, BACKEND_MAP
+from backend import LLMBackend, DRIVERS
 
 
 # Skill System Integration
@@ -163,9 +163,9 @@ def main(args):
         {"role": "user", "content": user_prompt}
     ]
 
-    sleep_time = 1 if api.backend == "mistral" else 0
+    sleep_time = 1 if api.name == "mistral" else 0
 
-    if api.backend == "mistral":
+    if api.name == "mistral":
         assert api.endpoint
         assert os.getenv("MISTRAL_API_KEY")
         #print ("FUCKING SANITY SCHECK")
@@ -532,7 +532,7 @@ class LLMAgent:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Unified LLM Agent with Skill System")
-    parser.add_argument("--backend", choices=BACKEND_MAP.keys(), required=True, help="LLM backend to use")
+    parser.add_argument("--backend", choices=DRIVERS.keys(), required=True, help="LLM backend to use")
     parser.add_argument("--system-prompt", default="", help="Path to system prompt file")
     parser.add_argument("--user-prompt", default="user_prompt.md", help="Path to user prompt file")
     parser.add_argument("--model", default="", help="Override model name")

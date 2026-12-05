@@ -80,12 +80,12 @@ class FocusedLoopTask():
         if self.notools or os.getenv("BITNET", "0") == "1":
             return self.api.client.chat.completions.create(
                 model=self.api.model,
-                messages=normalize_messages(messages, self.api.backend)
+                messages=normalize_messages(messages, self.api.name)
             )
 
         return self.api.client.chat.completions.create(
             model=self.api.model,
-            messages=normalize_messages(messages, self.api.backend),
+            messages=normalize_messages(messages, self.api.name),
             tools=tools or [],
             tool_choice=tool_choice or "auto",
         )

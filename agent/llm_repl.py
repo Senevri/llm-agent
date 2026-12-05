@@ -25,7 +25,7 @@ from typing import Dict, Any, List, Callable, NamedTuple, Optional, Union, Tuple
 
 # Local imports
 from agent_dispatcher import OldAgentDispatcher, Status as AgentStatus
-from backend import LLMBackend, BACKEND_MAP
+from backend import LLMBackend, DRIVERS
 from background_util import run_in_background, BackgroundProcess
 from command_dispatcher import CommandDispatcher, parse_command
 from log_queue import LogQueueHandler, LogQueueListener
@@ -372,7 +372,7 @@ class LLMRepl:
         self._tool_runner = ToolRunner(self, self.ui_messages.post)
 
         # fallback values
-        t_bke = self.api.backend if self.api else None
+        t_bke = self.api.name if self.api else None
         self.taskrouter = TaskRouter(t_bke, self.model)
 
         with self._state_lock:
@@ -509,9 +509,12 @@ class LLMRepl:
 
         try:
             self.messages.append(
-                {"role": "system", "content": "System is shutting down. Save memories, plans and notes NOW."}
+                {"role": "system", "content": "System is shutting down. Save memories, plans and notes NOW. "
+                "Create a gist file to pass to the next run."}
             )
             # self._request_chat_completion(self.messages, tools=self.tool_schemas, tool_choice="auto", temperature=0.2)
+            if not self.taskrouter:
+                self.taskrouter = TaskRouter(self.backend, self.model)
             self.taskrouter.create("memory", messages=self.messages, tools=self.tool_schemas, tool_choice="auto", temperature=0.2)
         except Exception as e:
             logger.error("Memory didn't work: %s", e)
@@ -594,7 +597,7 @@ class LLMRepl:
                         logger.warning (f"condensed system prompt to {content}")
             except APIConnectionError:
                 if self.api:
-                    logger.warning(f"{self.api.backend}: {self.api.base_url} is not reachable")
+                    logger.warning(f"{self.api.name}: {self.api.base_url} is not reachable")
                 else:
                     logger.warning("API is not reachable")
             except BadRequestError as e:
@@ -715,11 +718,13 @@ class LLMRepl:
 
 
 
-    def _start_background_send(self, user_input: str) -> bool:
+    def _start_background_send(self, user_input: str | None) -> bool:
+        if user_input:
+            self.messages.append(Message("user", user_input).to_dict())
         if self.status == "stop":
             return False
         self.agent_active = True
-        self.current_bg_task = run_in_background(self.send_message)(user_input)
+        self.current_bg_task = run_in_background(self.send_message)()
         return True
 #
     def _loop_status_text(self) -> str:
@@ -738,7 +743,195 @@ class LLMRepl:
         self.no_reply = False        # keep this — it's the re-arm
 
 
-    def send_message(self, user_input: str) -> str:
+    def _run_send_message(self):
+        with self._state_lock:
+            current_messages = list(self.messages)
+        # Start timing the entire turn (includes tool calls and retries)
+        start_time = time.time()
+        warning_sent = False
+        SEND_TIMEOUT = 60
+
+        # Let's mark that the message was sent
+        # self._draw_end_rule(True)
+        use_bytes = self.check_all_context_use()
+        self.ui_messages.post(f"\n[dim]Thinking...   ({use_bytes} bytes, {estimate_tokens(self.messages)} tokens)[/dim]")
+        if self.status == "stop":
+            self.current_bg_task.stop()
+            return "stopped"
+
+        self.no_reply = False
+        if self.api.usage.context_pct >= 80.0 and not warning_sent:
+            # warn llm.
+            try:
+                warning = self.prompt_gen.generate_prompt(
+                    "warning", {
+                        "snippets": ["context_size_warning"]
+                    },
+                    context_pct=self.api.usage.context_pct,
+                    remaining_tokens=self.api.usage.remaining_tokens
+                    )
+            except Exception as e:
+                logger.error(f"Error generating prompt: {e}")
+                raise e
+
+            self.ui_messages.post(f"[dim]warning - {self.api.usage.summary()}[dim]", kind="rule")
+            current_messages.append({"role": "system", "content": warning})
+            warning_sent = True
+        try:
+
+            # json.dumps(self.tool_schemas) # defensive validation
+            assert len(self.tool_schemas) > 0
+            for msg in current_messages[-6:]:
+                self.ui_messages.post(msg["role"], repr(msg.get("content", ""))[:100])
+            with self._state_lock:
+                next_input = self._drain_pending_inputs()
+            if next_input:
+                self.messages.append({"role": "user", "content": next_input})
+                current_messages.append({"role": "user", "content": next_input})
+                self.ui_messages.post(f'[dim][i]"{next_input}"[/i][/dim]')
+                if self.worker:
+                    self.worker.profile_update.append(next_input)
+
+
+            self.agent_active = True
+
+            response = self._request_chat_completion(
+                current_messages,
+                tools=self.tool_schemas or [],
+                tool_choice="auto")
+
+            msg = response.choices[0].message
+            assistant_msg = msg.model_dump(exclude_none=True)
+            self.message_logger.info(
+                "Assistant: %s",
+                pformat(assistant_msg)
+            )
+
+            if msg.tool_calls:
+                with self._state_lock:
+                    self.messages.append(assistant_msg)
+                current_messages.append(assistant_msg)
+                self.api.usage.record(response.usage, turn=len(self.messages))
+                self.ui_messages.post(f"[dim]{self.api.usage.summary()}[/dim]")
+
+                tool_results = self._get_tool_results(msg.tool_calls)
+                # if not tool_results:
+                #     continue
+
+                if len(tool_results) != len(msg.tool_calls):
+                    raise RuntimeError(
+                        f"Tool result mismatch: {len(msg.tool_calls)} calls, "
+                        f"{len(tool_results)} results"
+                    )
+
+                with self._state_lock:
+                    self.messages.extend(tool_results)
+                current_messages.extend(tool_results)
+
+                if self.api.usage.context_pct >= 90.0:
+                    # Emergency trim
+                    self._trim_context()
+                    self.ui_messages.post(f"[darkred]Emergency Trim - {self.api.usage.summary()}[darkred]", kind="rule")
+                    current_messages.append({"role": "system", "content": "Emergency trim context."})
+                    with self._state_lock:
+                        current_messages = list(self.messages)
+                        current_messages.append({
+                            "role": "system",
+                            "content": "Conversation history compressed. "
+                                    "Continue from the supplied historical summary."
+                        })
+
+                # DEBUG: line below
+                #self.ui_messages.post(f"CURRENT MESSAGES: {pformat(str(current_messages))}")
+                elapsed = time.time() - start_time
+                return
+
+            content = msg.content or ""
+            with self._state_lock:
+                self.messages.append({"role": "assistant", "content": content})
+
+            # Calculate elapsed time
+            elapsed = time.time() - start_time
+
+            # Check for tool re-enable requests in assistant response
+            # Pattern: /tool enable <tool_name> or /tool request <tool_name>
+            if "/tool" in content:
+                import re
+                # Match /tool enable <name> or /tool request <name>
+                tool_requests = re.findall(r'/tool\s+(?:enable|request)\s+(\w+)', content)
+                if tool_requests:
+                    for tool_name in tool_requests:
+                        if self.tool_registry.enable_tool_if_not_banned(tool_name):
+                            self.ui_messages.post(f"[green]Re-enabled tool on request: {tool_name}[/green]")
+                            with self._state_lock:
+                                self.messages.append({"role": "system", "content": f"{tool_name} enabled"})
+                        else:
+                            self.ui_messages.post(f"[red]Cannot re-enable '{tool_name}': tool is banned or not found[/red]")
+                elif "/tool" in content and not tool_requests:
+                    # Legacy: just "/tool" enables all
+                    tools_command(self, "on")
+
+            if content:
+                self._draw_end_rule(True)
+                #self.ui_messages.post("\n") # newline, seems hacky
+                if self.config.get("show_reasoning", False) and dict(msg).get("reasoning_content"):
+                    self.ui_messages.post(
+                        Panel(
+                            Markdown(f"[dim]{dict(msg).get("reasoning_content")}[/dim]"),
+                            title="Assistant(Reasoning)", padding=(0,1,0,0)))
+                self.ui_messages.post(Panel(Markdown(content), title="Assistant", box=box.HORIZONTALS, padding=(0,1,0,0)))
+
+
+            else:
+                self.ui_messages.post("[bold red]Assistant: (No response)[/bold red]")
+            with self._state_lock:
+                self.no_reply = False
+
+            # Only print time if it exceeds 5 seconds
+            if elapsed > 5.0:
+                self.ui_messages.post(f"[dim]⏱️  Turn completed in {elapsed:.2f}s[/dim]")
+                # self.redraw_prompt = True
+                self.no_reply = False
+                self._draw_statusbar()
+            self._enqueue_profile_snapshot(content)
+            self.agent_active = False
+            return
+        except Exception as e:
+            self.no_reply = False
+            if "request exceeds the context window" in str(e):
+                self._trim_context()
+                self.ui_messages.post(f"[darkred]Emergency Trim - {self.api.usage.summary()}[darkred]", kind="rule", style="darkred")
+                current_messages.append({"role": "system", "content": "Emergency trim context."})
+                with self._state_lock:
+                    current_messages = list(self.messages)
+                    current_messages.append({
+                        "role": "system",
+                        "content": "Your conversation history has been compressed. "
+                                "Continue from the supplied historical summary."
+                    })
+                return
+            if isinstance(e, APIConnectionError):
+                # if (e.request.status_code == 400
+                #     and "Invalid value for 'tool choice'" in str(e)):
+                #     logger.warning(f"Bad Request: {str(e)}")
+                raise APIError(e)
+            if isinstance(e, BadRequestError):
+                if ("Invalid value for 'tool choice'" in str(e)):
+                    logger.error(self.messages)
+                #     logger.warning(f"Bad Request: {str(e)}")
+                raise APIError(e)
+
+            if isinstance(e, InternalServerError):
+                return f"API Error: {e}"
+            elapsed = time.time() - start_time
+            if elapsed > SEND_TIMEOUT:
+                self.agent_active = False
+                raise APIError(f"Response timed out after {elapsed:.2f}s")
+            if not self._handle_api_error(e):
+                self.agent_active = False
+                return f"API Error: {e}"
+
+    def send_message(self):
 
         needs_trim = False
         with self._state_lock:
@@ -748,6 +941,8 @@ class LLMRepl:
                 needs_trim = True
         # Release state lock
 
+        if self.worker:
+            self.worker.profile_update = []
         if needs_trim:
             response = self._request_chat_completion(
                 [{"role": "system", "content": self.system_prompt},
@@ -758,189 +953,41 @@ class LLMRepl:
 
             self.ui_messages.post(response)
             self._trim_context()
-        with self._state_lock:
-            if user_input:
-                self.messages.append({"role": "user", "content": user_input})
-            current_messages = list(self.messages)
 
-        # Start timing the entire turn (includes tool calls and retries)
-        start_time = time.time()
-        warning_sent = False
-        SEND_TIMEOUT = 60
+        while isinstance(self.loop_task, SimpleLoopTask):
+            if self.agent_active:
+                # LLM is busy. Wait a bit and let the loop iterate.
+                # DO NOT call get_next_input() here, or we pop content prematurely.
 
-        while True:
-            # Let's mark that the message was sent
-            # self._draw_end_rule(True)
-            self.ui_messages.post(f"\n[dim]Thinking...   ({self.check_all_context_use()} bytes)[/dim]")
-            if self.status == "stop":
-                self.current_bg_task.stop()
-                return "stopped"
-
-            self.no_reply = False
-            if self.api.usage.context_pct >= 80.0 and not warning_sent:
-                # warn llm.
-                try:
-                    warning = self.prompt_gen.generate_prompt(
-                        "warning", {
-                            "snippets": ["context_size_warning"]
-                        },
-                        context_pct=self.api.usage.context_pct,
-                        remaining_tokens=self.api.usage.remaining_tokens
-                        )
-                except Exception as e:
-                    logger.error(f"Error generating prompt: {e}")
-                    raise e
-
-                self.ui_messages.post(f"[dim]warning - {self.api.usage.summary()}[dim]", kind="rule")
-                current_messages.append({"role": "system", "content": warning})
-                warning_sent = True
-            try:
-
-                # json.dumps(self.tool_schemas) # defensive validation
-                assert len(self.tool_schemas) > 0
-                self.agent_active = True
-                for msg in current_messages[-6:]:
-                    self.ui_messages.post(msg["role"], repr(msg.get("content", ""))[:100])
-                with self._state_lock:
-                    next_input = self._drain_pending_inputs()
+                #await asyncio.sleep(0.5)
+                time.sleep(0.5)
+            # Priority 2: Loop task has more inputs
+            if (not self.agent_active) and isinstance(self.loop_task, SimpleLoopTask):
+                next_input = self.loop_task.get_next_input() or ""
+                # tick
                 if next_input:
-                    self.messages.append({"role": "user", "content": next_input})
-                    current_messages.append({"role": "user", "content": next_input})
-                    self.ui_messages.post(f'[dim][i]"{next_input}"[/i][/dim]')
-                    user_input = ""
-
-
-                response = self._request_chat_completion(
-                    current_messages,
-                    tools=self.tool_schemas or [],
-                    tool_choice="auto")
-
-                msg = response.choices[0].message
-                assistant_msg = msg.model_dump(exclude_none=True)
-                self.message_logger.info(
-                   "Assistant: %s",
-                    pformat(assistant_msg)
-                )
-
-                if msg.tool_calls:
-                    with self._state_lock:
-                        self.messages.append(assistant_msg)
-                    current_messages.append(assistant_msg)
-                    self.api.usage.record(response.usage, turn=len(self.messages))
-                    self.ui_messages.post(f"[dim]{self.api.usage.summary()}[/dim]")
-
-                    tool_results = self._get_tool_results(msg.tool_calls)
-                    # if not tool_results:
-                    #     continue
-
-                    if len(tool_results) != len(msg.tool_calls):
-                        raise RuntimeError(
-                            f"Tool result mismatch: {len(msg.tool_calls)} calls, "
-                            f"{len(tool_results)} results"
-                        )
-
-                    with self._state_lock:
-                        self.messages.extend(tool_results)
-                    current_messages.extend(tool_results)
-
-                    if self.api.usage.context_pct >= 90.0:
-                        # Emergency trim
-                        self._trim_context()
-                        self.ui_messages.post(f"[darkred]Emergency Trim - {self.api.usage.summary()}[darkred]", kind="rule")
-                        current_messages.append({"role": "system", "content": "Emergency trim context."})
+                    if self.status=="stop":
+                        self.loop_task.stop()
+                        self.loop_task.cleanup()
+                        self.ui_messages.post("[yellow]Loop halted: REPL is in 'stop' state.[/yellow]")
+                    else:
                         with self._state_lock:
-                            current_messages = list(self.messages)
-                            current_messages.append({
-                                "role": "system",
-                                "content": "Conversation history compressed. "
-                                        "Continue from the supplied historical summary."
-                            })
-
-                    # DEBUG: line below
-                    #self.ui_messages.post(f"CURRENT MESSAGES: {pformat(str(current_messages))}")
-                    elapsed = time.time() - start_time
+                            self.input_queue.put(Message("user", next_input).to_dict())
+                            self.agent_active = True
                     continue
-
-                content = msg.content or ""
-                with self._state_lock:
-                    self.messages.append({"role": "assistant", "content": content})
-
-                # Calculate elapsed time
-                elapsed = time.time() - start_time
-
-                # Check for tool re-enable requests in assistant response
-                # Pattern: /tool enable <tool_name> or /tool request <tool_name>
-                if "/tool" in content:
-                    import re
-                    # Match /tool enable <name> or /tool request <name>
-                    tool_requests = re.findall(r'/tool\s+(?:enable|request)\s+(\w+)', content)
-                    if tool_requests:
-                        for tool_name in tool_requests:
-                            if self.tool_registry.enable_tool_if_not_banned(tool_name):
-                                self.ui_messages.post(f"[green]Re-enabled tool on request: {tool_name}[/green]")
-                                with self._state_lock:
-                                    self.messages.append({"role": "system", "content": f"{tool_name} enabled"})
-                            else:
-                                self.ui_messages.post(f"[red]Cannot re-enable '{tool_name}': tool is banned or not found[/red]")
-                    elif "/tool" in content and not tool_requests:
-                        # Legacy: just "/tool" enables all
-                        tools_command(self, "on")
-
-                if content:
-                    self._draw_end_rule(True)
-                    self.ui_messages.post("\n") # newline, seems hacky
-                    self.ui_messages.post(Panel(Markdown(content), title="Assistant"))
+                next_input = None
 
 
-                else:
-                    self.ui_messages.post("[bold red]Assistant: (No response)[/bold red]")
-                with self._state_lock:
-                    self.no_reply = False
+            # Run the send message loop
+            while self.agent_active:
+                #Feels wasteful to not return something
+                self._run_send_message()
+        else:
+            while self.agent_active:
+                #Feels wasteful to not return something
+                self._run_send_message()
 
-                # Only print time if it exceeds 5 seconds
-                if elapsed > 5.0:
-                    self.ui_messages.post(f"[dim]⏱️  Turn completed in {elapsed:.2f}s[/dim]")
-                    # self.redraw_prompt = True
-                    self.no_reply = False
-                    self._draw_statusbar()
 
-                self._enqueue_profile_snapshot(user_input, content)
-                self.agent_active = False
-                return content
-            except Exception as e:
-                self.no_reply = False
-                if "request exceeds the context window" in str(e):
-                    self._trim_context()
-                    self.ui_messages.post(f"[darkred]Emergency Trim - {self.api.usage.summary()}[darkred]", kind="rule", style="darkred")
-                    current_messages.append({"role": "system", "content": "Emergency trim context."})
-                    with self._state_lock:
-                        current_messages = list(self.messages)
-                        current_messages.append({
-                            "role": "system",
-                            "content": "Your conversation history has been compressed. "
-                                    "Continue from the supplied historical summary."
-                        })
-                    continue
-                if isinstance(e, APIConnectionError):
-                    # if (e.request.status_code == 400
-                    #     and "Invalid value for 'tool choice'" in str(e)):
-                    #     logger.warning(f"Bad Request: {str(e)}")
-                    raise APIError(e)
-                if isinstance(e, BadRequestError):
-                    if ("Invalid value for 'tool choice'" in str(e)):
-                        logger.error(self.messages)
-                    #     logger.warning(f"Bad Request: {str(e)}")
-                    raise APIError(e)
-
-                if isinstance(e, InternalServerError):
-                    return f"API Error: {e}"
-                elapsed = time.time() - start_time
-                if elapsed > SEND_TIMEOUT:
-                    self.agent_active = False
-                    raise APIError(f"Response timed out after {elapsed:.2f}s")
-                if not self._handle_api_error(e):
-                    self.agent_active = False
-                    return f"API Error: {e}"
 
 
     # (_summarize_tool_output removed 2026-12-02: dead code; see methods_backup.py)
@@ -996,9 +1043,14 @@ class LLMRepl:
                 self.messages.pop()
         return False
 
-    def _enqueue_profile_snapshot(self, user_input: str, assistant_response: str) -> None:
+    def _enqueue_profile_snapshot(self, assistant_response: str) -> None:
+        if not self.worker:
+            logger.warning("No profileworker!")
+        user_input = "\n".join(self.worker.profile_update)
         with self._state_lock:
             history = list(self.messages)
+
+
 
         snapshot = ContextSnapshot(
             user_input=user_input,
@@ -1052,13 +1104,14 @@ class LLMRepl:
                 item = self.input_queue.get_nowait()
             except queue.Empty:
                 break
-            if isinstance(item, Message) and item.send_time and item.send_time <= now:
-                parts.append(item.content)
-            else:
-                deferred.append(item)
+            if isinstance(item, Message):
+                if item.send_time is None or item.send_time <= now:
+                    parts.append(item.content)
+                else:
+                    deferred.append(item)
         for item in deferred:
             self.input_queue.put(item)
-        return "\n".join(p for p in parts if p) or None
+        return "\n".join(p for p in parts if p and isinstance(p, str)) or None
 
     def _poll_background_tasks(self) -> None:
         """Non-blocking check for background send completion/output."""
@@ -1315,24 +1368,6 @@ class LLMRepl:
                         # Get User Input
                         user_input = ""
 
-
-                        if isinstance(self.loop_task, SimpleLoopTask):
-                            if self.agent_active:
-                                # LLM is busy. Wait a bit and let the loop iterate.
-                                # DO NOT call get_next_input() here, or we pop content prematurely.
-                                await asyncio.sleep(0.5)
-                            # Priority 2: Loop task has more inputs
-                            if (not self.agent_active) and isinstance(self.loop_task, SimpleLoopTask):
-                                next_input = self.loop_task.get_next_input() or ""
-                                # tick
-                                if next_input:
-                                    if not self._start_background_send(next_input):
-                                        self.loop_task.stop()
-                                        self.loop_task.cleanup()
-                                        console.print("[yellow]Loop halted: REPL is in 'stop' state.[/yellow]")
-                                    continue
-                                    next_input = None
-
                         if not user_input and not self.agent_active:
                             try:
                                 user_input = self.pending_user_inputs.get_nowait()
@@ -1462,9 +1497,6 @@ class LLMRepl:
                     )},
                     {"role": "user", "content": prompt}]
 
-
-
-
             response = None
             if self.taskrouter:
                 for i in range(3):
@@ -1544,11 +1576,11 @@ def _repair_json_with_llm(broken_text: str) -> str:
     return fast_llm_complete(prompt, temperature=0.1, max_tokens=4096)
 
 def fast_llm_complete(prompt:str, temperature:float, max_tokens:int) -> str:
-    backend = LLMBackend("mistral")
-    client, model = backend.get_client()
-    if not client or not isinstance(client, OpenAI):
-        return ""
-    logger.info(f"Completing with {backend.backend}/{model}")
+    router = TaskRouter("mistral")
+    # client, model = backend.get_client()
+    # if not client or not isinstance(client, OpenAI):
+    #     return ""
+    # logger.info(f"Completing with {backend.backend}/{model}")
     request = [
         {"role": "system", "content":
          "You are a helpful assistant that outputs ONLY valid JSON representing the user profile."
@@ -1556,12 +1588,16 @@ def fast_llm_complete(prompt:str, temperature:float, max_tokens:int) -> str:
          },
         {"role": "user", "content": prompt}
     ]
-    result = client.chat.completions.create(
-        messages=normalize_messages(request, "mistral"),
-        model=model,
-        temperature=temperature,
-        max_tokens=max_tokens
-        )
+    result = router.create("profile_repair",
+                           messages=request,
+                           temperature=temperature,
+                           max_tokens=max_tokens)
+    # result = client.chat.completions.create(
+    #     messages=normalize_messages(request, "mistral"),
+    #     model=model,
+    #     temperature=temperature,
+    #     max_tokens=max_tokens
+    #     )
     return result.choices[0].message.content or ""
 
 
