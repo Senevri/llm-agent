@@ -877,8 +877,8 @@ class LLMRepl:
                 if self.config.get("show_reasoning", False) and dict(msg).get("reasoning_content"):
                     self.ui_messages.post(
                         Panel(
-                            Markdown(f"[dim]{dict(msg).get("reasoning_content")}[/dim]"),
-                            title="Assistant(Reasoning)", padding=(0,1,0,0)))
+                            Markdown(f"{dict(msg).get("reasoning_content")}"),
+                            title="Assistant(Reasoning)", padding=(0,1,0,0), style="dim"))
                 self.ui_messages.post(Panel(Markdown(content), title="Assistant", box=box.HORIZONTALS, padding=(0,1,0,0)))
 
 
@@ -1717,11 +1717,6 @@ def create_tool_registry(repl: LLMRepl) -> ToolRegistry:
 
     # The definitions in agent_tools are the source of truth for the
     # core, internet, tmux, and context tools.
-    definitions = list(BASE_TOOL_SCHEMAS)
-
-    logger.debug("Definitions: %s", definitions)
-
-
 
     _jobmgr = JobManager(repl)
 

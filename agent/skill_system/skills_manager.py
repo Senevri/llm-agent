@@ -1,7 +1,8 @@
 import logging
 import os
 from typing import Dict, Any, List, Optional, Tuple
-from dataclasses import dataclass
+import yaml
+from dataclasses import dataclass, field
 from pathlib import Path
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
@@ -15,6 +16,10 @@ class SkillMetadata:
     author: str
     category: str
     dependencies: List[str]
+    metadata: dict = field(default_factory=dict)
+    extensions: dict = field(default_factory=dict)
+    frontmatter: dict = field(default_factory=dict)
+
 
 class SkillsManager:
     """Manages discovery and loading of Agent Skills (SKILL.md)."""
@@ -46,30 +51,69 @@ class SkillsManager:
                         except Exception as e:
                             logger.error(f"Error parsing skill {entry.name}: {e}")
 
+
+
+
     def _parse_skill_md(self, path: str) -> Optional[SkillMetadata]:
-        """Parse the SKILL.md file for basic metadata."""
-        with open(path, 'r', encoding='utf-8') as f:
+        with open(path, encoding="utf-8") as f:
             content = f.read()
 
-        metadata = {}
-        for line in content.splitlines():
-            if ':' in line:
-                key, value = line.split(':', 1)
-                key = key.strip().lower()
-                if key in ['name', 'description', 'version', 'author', 'category', 'dependencies']:
-                    metadata[key] = value.strip()
+        lines = content.splitlines()
 
-        if 'name' not in metadata or 'description' not in metadata:
+        if not lines or lines[0].strip() != "---":
             return None
 
-        return SkillMetadata(
-            name=metadata.get('name'),
-            description=metadata.get('description'),
-            version=metadata.get('version', '0.1.0'),
-            author=metadata.get('author', 'unknown'),
-            category=metadata.get('category', 'general'),
-            dependencies=[d.strip() for d in metadata.get('dependencies', '').split(',') if d.strip()]
-        )
+        try:
+            end = next(
+                i for i, line in enumerate(lines[1:], start=1)
+                if line.strip() == "---"
+            )
+        except StopIteration:
+            return None
+
+        metadata = yaml.safe_load("\n".join(lines[1:end])) or {}
+        metadata = {str(k).lower(): v for k, v in metadata.items()}
+
+
+        if not isinstance(metadata, dict):
+            return None
+
+
+        allowed = {
+            "name", "description", "version",
+            "author", "category", "dependencies",
+            "metadata", "extensions", "frontmatter"
+        }
+
+        defaults = {
+            "version"       : "0.1",
+            "author"        : "lazy",
+            "category"      : "uncategorized",
+            "dependencies"  : [],
+            "metadata"      : {},
+            "extensions"    : {},
+            "frontmatter"   : dict(metadata.copy()),
+        }
+
+        if md := metadata.get("metadata"):
+            if isinstance(md, dict):
+                metadata.update({k.lower():v for k, v in md.items()})
+            else:
+                metadata.update(md)
+
+
+        extra_keys = set(metadata) - allowed
+        if extra_keys:
+            #logger.warning("Unknown skill frontmatter fields: %s", sorted(extra_keys))
+                metadata["extensions"] ={
+                    key: metadata[key] for key in extra_keys
+                    }
+        metadata = dict({
+            key: (metadata.get(key) or defaults[key])
+            for key in allowed
+        })
+        from pprint import pprint
+        return SkillMetadata(**metadata)
 
     def get_skill_instructions(self, skill_id: str) -> Optional[str]:
         """Load the full instructions from the SKILL.md file."""
@@ -108,6 +152,11 @@ class SkillsManager:
         return "\n".join(summary)
 
 if __name__=="__main__":
-    sm = SkillsManager(".skills")
+    from argparse import ArgumentParser
+    parser = ArgumentParser()
+    parser.add_argument("path", help="path to folder with .skills")
+    args = parser.parse_args()
+
+    sm = SkillsManager(Path(args.path) / ".skills")
     sm.discover_skills()
     print(sm.get_catalog_summary())
