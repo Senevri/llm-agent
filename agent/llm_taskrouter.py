@@ -36,7 +36,12 @@ class LazyInitBackend():
             return self.api.endpoint
         self.api = LLMBackend(self.name)
         if self.model is not None:
-                    self.api.model = self.model
+            if isinstance(self.model, list):
+                for m in self.model:
+                    model = self.api.find_model(m)
+                    if model: break
+                self.model = model
+            self.api.model = self.model
         return self.api._get_endpoint()
 
 class TaskRouter:
@@ -55,7 +60,7 @@ class TaskRouter:
 
         self.task_defaults:dict[str, LazyInitBackend | LLMBackend] = {
             "chat": LazyInitBackend(primary_backend, model = primary_model),
-            "profile_repair": LazyInitBackend("mistral", primary_model)
+            "profile_repair": LazyInitBackend("mistral", {["ministral,", "codestral"]})
         }
 
     def get_task_backend(self, task_name: str):
@@ -98,7 +103,7 @@ class TaskRouter:
     def create(self, task: str, **kwargs):
 
         backend = self.get_task_backend(task)
-        client, model = backend.endpoint.get_client()
+        client, model = backend.get_client()
         if not client or not isinstance(client, OpenAI):
             raise EndpointError(f"Could not get a valid client! {(task, client, kwargs)}")
         logger.info(f"Using backend '{backend.name}' with model '{model}' for task '{task}'")

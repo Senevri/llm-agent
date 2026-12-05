@@ -757,7 +757,9 @@ class LLMRepl:
         self.ui_messages.post(f"\n[dim]Thinking...   ({use_bytes} bytes, {estimate_tokens(self.messages)} tokens)[/dim]")
         if self.status == "stop":
             self.current_bg_task.stop()
-            return "stopped"
+            self.ui_messages.post(f"[orange]Stopped[/orange]")
+            self.agent_active = False
+            return # No nead to return "stopped" string
 
         self.no_reply = False
         if self.api.usage.context_pct >= 80.0 and not warning_sent:
@@ -981,11 +983,13 @@ class LLMRepl:
             # Run the send message loop
             while self.agent_active:
                 #Feels wasteful to not return something
-                self._run_send_message()
+                result = self._run_send_message()
+                if result and result.startswith("API error"): break
         else:
             while self.agent_active:
                 #Feels wasteful to not return something
-                self._run_send_message()
+                result = self._run_send_message()
+                if result and result.startswith("API error"): break
 
 
 
@@ -1046,6 +1050,7 @@ class LLMRepl:
     def _enqueue_profile_snapshot(self, assistant_response: str) -> None:
         if not self.worker:
             logger.warning("No profileworker!")
+            return
         user_input = "\n".join(self.worker.profile_update)
         with self._state_lock:
             history = list(self.messages)
