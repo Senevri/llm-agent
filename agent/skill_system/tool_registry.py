@@ -365,6 +365,19 @@ class ToolRegistry:
             logger.exception(f"Error executing tool '{tool_name}': {e}")
             return f"Error executing tool '{tool_name}': {str(e)}"
 
+    def get_description(self, tool_name):
+        tool = self._tools.get(tool_name)
+        if tool:
+            return tool.description
+
+    def get_parameter_help(self, tool_name):
+        tool = self._tools.get(tool_name)
+        if tool:
+            params = tool.parameters.get("properties")
+        if not params:
+            return "This tool takes no parameters"
+        return "\n".join([f"{k}: {v.get('description')} ({v.get('type')}) " for k, v in params.items()])
+
     def get_tool_call_counts_sorted(self):
         return sorted(self._tool_call_counts.items(), key=lambda x: x[1], reverse=True)
 
