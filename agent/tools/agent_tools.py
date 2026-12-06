@@ -404,17 +404,31 @@ def write_file(path: str, content: str) -> str:
         path, content, mode="w", message=f"Successfully wrote {len(content)} chars to {to_relative(path)}")
 
 def append_file(path: str, content: str) -> str:
-    """Append content to a file.
+    """Append content to a file, creating the file if it doesn't exist.
 
     Args:
-        path: Absolute or workspace-relative file path.
-        content: Content to append.
+        path: Absolute or workspace-relative file path where content will be appended.
+        content: The text to append to the file.
+
+    Returns:
+        Confirmation message with number of characters appended.
     """
     logger.info("Appending to file: %s", path)
     return write_or_append_file(
         path, content, mode="a", message=f"Successfully appended {len(content)} chars to {to_relative(path)}")
 
 def write_or_append_file(path: str, content: str, mode: str = "a", message: str | None = None) -> str:
+    """Write or append content to a file, creating parent directories if needed.
+
+    Args:
+        path: Absolute or workspace-relative file path.
+        content: The text to write or append.
+        mode: File open mode ("w" for write, "a" for append). Default "a".
+        message: Optional custom success message. Defaults to a standard message.
+
+    Returns:
+        Success or error message.
+    """
     path = _relative_paths_helper(path)
     logger.info(f"Writing file to {path}")
     try:
@@ -520,58 +534,6 @@ if platform.system() == "Linux":
 
 # Tool definitions for the LLM
 tools = [
-    # {
-    #     "name": "replace_lines",
-    #     "description": "Replace lines in a file. Safe for large files.",
-    #     "parameters": {
-    #         "type": "object",
-    #         "properties": {
-    #             "path": {"type": "string"},
-    #             "lines": {"type": "array", "items": {"type": "string"}},
-    #             "start_line": {"type": "integer"},
-    #             "orig_lines": {"type": "array", "items": {"type": "string"}},
-    #         },
-    #         "required": ["path", "lines", "start_line", "orig_lines"]
-    #     }
-    # },
-    {
-
-        "name": "python_repl",
-        "description": "execute python code in a persistent REPL session",
-        "parameters": {
-            "type": "object",
-            "properties": {"code": {"type": "string"}},
-            "required": ["code"]
-        }
-
-    },
-    {
-        "name": "run_bash",
-        "description": bash_description,
-        "parameters": {
-            "type": "object",
-            "properties": {"command": {"type": "string"},
-                            "executable": {"type": "string", "description": "default: bash"},
-                            "cwd": {"type": "string", "description": f"default: {WORKSPACE_DIR}"},},
-            "required": ["command"]
-        }
-    },
-    # read_file: auto-generated via create_jinja_tool_definition in _build_read_file_definition
-    {
-        "name": "read_file_lines",
-        "description": "Read specific lines of a file (1-indexed), with added line numbers. Useful for large files"
-            " or to figure out what lines to replace when editing code. ",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "path": {"type": "string"},
-                "start_line": {"type": "integer", "description": "Start line (inclusive), default 1"},
-                "end_line": {"type": "integer", "description": "End line (inclusive)"}
-            },
-            "required": ["path"]
-        }
-
-    },
     {
         "name": "now",
         "description": "Get the current date and time in ISO 8601 format.",
@@ -649,6 +611,9 @@ TOOL_DEFINITIONS = build_tool_definitions(
     jinja_def,
     create_jinja_tool_definition(replace_lines_in_file, "replace_lines"),
     create_jinja_tool_definition(read_file),
+    create_jinja_tool_definition(python_repl),
+    create_jinja_tool_definition(run_bash),
+    create_jinja_tool_definition(read_file_lines),
 )
 
 
@@ -712,6 +677,8 @@ if __name__=="__main__":
     print(Path(rtpath).parent.rmdir())
     print(read_file("test.txt"))
     print(run_bash("rm ./test.txt", cwd=Path.cwd()))
+    # from pprint import pprint
+    # pprint(TOOL_DEFINITIONS)
     print(json.dumps(TOOL_DEFINITIONS))
 # Moved test to tests; have not tested since.
 

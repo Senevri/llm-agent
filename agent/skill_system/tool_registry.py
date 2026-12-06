@@ -119,6 +119,8 @@ def coerce_arguments(tool: "Tool", kwargs: Dict[str, Any]) -> Dict[str, Any]:
     if errors:
         raise ToolArgumentCoercionError("; ".join(errors))
     return out
+
+
 class Tool:
     """A tool definition combining metadata and implementation."""
     """ Schema:

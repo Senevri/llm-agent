@@ -107,7 +107,7 @@ def find_bash():
             return candidate
     return ""
 
-def run_bash(command: str, executable=EXECUTABLE, cwd=Path.cwd()) -> str:
+def run_bash(command: str, executable=EXECUTABLE, cwd:str=str(Path.cwd())) -> str:
     if executable:
         return _run_bash(command, cwd=cwd, executable=executable)
     return run_command(command, cwd=cwd)  # Existing CMD fallback
