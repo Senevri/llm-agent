@@ -21,7 +21,7 @@ from tools import WORKSPACE_DIR
 from llm_utils import decode_output
 import re
 from custom_logger import setup_logging
-logger = setup_logging()
+logger = setup_logging(level="WARNING", colors=True)
 
 TOOL_TIMEOUT = int(os.getenv("AGENT_TOOL_TIMEOUT", "60"))
 MAX_OUTPUT_LENGTH = int(os.getenv("AGENT_MAX_OUTPUT_LENGTH", "20000"))

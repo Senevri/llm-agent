@@ -63,6 +63,9 @@ class Message:
     timestamp: float = field(default_factory=time.time)
     send_time: float | None = None
     params: dict = field(default_factory=dict)
+    origin: str | None = None
+    profile: str | None = None
+
 
     def to_dict(self):
         return {
@@ -117,9 +120,9 @@ def normalize_messages( messages, provider):
         try:
             msg = dict(message)
         except (TypeError, ValueError) as err:
-            raise ValueError(
-                    f"Malformed message at index {i}: type={type(message).__name__} value={message}"
-                    )
+            errmsg = f"Malformed message at index {i}: type={type(message).__name__} value={message}"
+            logger.error(errmsg)
+            raise ValueError(errmsg)
             # normalized.append({"role": "system", "content": f"ERROR: {str(message)}", "error": "ValueError"})
             # continue # NOTE! THis might be super very unsafe
         extra_keys = ["reasoning_content"] if provider not in ["mistral"] else []

@@ -23,6 +23,7 @@ from custom_logger import setup_logging
 from llm_utils import normalize_messages, estimate_tokens, Message, normalize_to_openai_dict
 from compress import Compressor
 from skill_system.tool_registry import ToolCallResult
+from background_util import run_in_background, BackgroundProcess
 
 from rich import box
 from rich.panel import Panel
@@ -90,6 +91,8 @@ def request_chat_completion(
     )
 
 
+TOOL_TIMEOUT = int(os.getenv("AGENT_TOOL_TIMEOUT", "60"))
+
 class ToolRunner:
     """
     Executes model-requested tool calls and returns budget-checked results.
@@ -114,7 +117,15 @@ class ToolRunner:
         self._tool_logger = None  # lazy: same rate-limit concern as the original global
         self.compressor = Compressor(state) # lazy: compressor is a stateful object, so we create it once per ToolRunner
 
+    def _parse_content(self, result) -> str :
+        if isinstance(result, BackgroundProcess):
+            return "Result took too long, running in background; Status updates, automatic."
+        else:
+            return result if isinstance(result, str) else str(result)
+
     def execute_tools(self, tool_calls: List[Any]) -> List[ToolCallResult]:
+        tr = self.state.tool_registry
+
         results: List[ToolCallResult] = []
         self.ui_post(
             f"[bold blue][*] Model requested {len(tool_calls)} tool call(s).[/bold blue]")
@@ -142,13 +153,18 @@ class ToolRunner:
                 logger.debug("full args: %s", args)
 
                 self.ui_post(f"  [blue]tool:[/blue] {name}({preview})")
-                tr = self.state.tool_registry
-                result = tr.execute(name, **args)
+                # result = tr.execute(name, **args)
+                backgroundproc:BackgroundProcess = run_in_background(tr.execute)(name, **args)
+                try:
+                    result = backgroundproc.wait(timeout=float(int(TOOL_TIMEOUT)))
+                except Exception as ex:
+                    logger.warning("ToolRunner: Timeout, returning handle")
+                    result = backgroundproc
 
                 if result is None:
                     result = "Error: tool returned no result (None)."
 
-                content = result if isinstance(result, str) else str(result)
+                content = self._parse_content(result)
                 if len(content) > 160:
                     content = "\n" + content
                 response_str = f"  [green]result:[/green] {content}"
@@ -164,7 +180,7 @@ class ToolRunner:
                            )
 
             # Always return a result, including for malformed arguments and errors.
-            results.append(ToolCallResult(tool_call_id=tc.id, name=name, content=content))
+            results.append(ToolCallResult(tool_call_id=tc.id, name=name, content=content, result=result))
 
         return results
 

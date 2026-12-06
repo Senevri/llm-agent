@@ -224,11 +224,11 @@ def loop (repl, *args, **kwargs):
     if "start" in args:
         task_prompt = kwargs.get("task", None)
         if not task_prompt:
-            self.repl.ui_messages.post("[red]No task prompt provided[/red]")
+            repl.ui_messages.post("[red]No task prompt provided[/red]")
             return
 
         if repl.loop_task and repl.loop_task.is_running():
-            self.repl.ui_messages.post("[red]Loop task already running[/red]")
+            repl.ui_messages.post("[red]Loop task already running[/red]")
             return
 
         loop_task = LoopTask(repl, task_prompt)
@@ -242,17 +242,17 @@ def loop (repl, *args, **kwargs):
     elif "stop" in args:
         if repl.loop_task:
             # get output from any agents
-            self.repl.ui_messages.post(repl.loop_task.get_output())
+            repl.ui_messages.post(repl.loop_task.get_output())
             repl.loop_task.stop()
             repl.loop_task.cleanup()
         else:
-            self.repl.ui_messages.post("[red]No loop task running[/red]")
+            repl.ui_messages.post("[red]No loop task running[/red]")
 
     elif "check" in args:
         if repl.loop_task:
-            self.repl.ui_messages.post(repl.loop_task.get_output())
+            repl.ui_messages.post(repl.loop_task.get_output())
         else:
-            self.repl.ui_messages.post("[red]No loop task running[/red]")
+            repl.ui_messages.post("[red]No loop task running[/red]")
 
     elif "simple" in args:
         tasks = []
@@ -264,7 +264,7 @@ def loop (repl, *args, **kwargs):
         if kwargs.get("task"):
             tasks.append(kwargs["task"])
         if not tasks:
-            self.repl.ui_messages.post("[red]No task provided[/red]")
+            repl.ui_messages.post("[red]No task provided[/red]")
             return
 
         delta = _parse_timedelta(kwargs) or timedelta(minutes=10)

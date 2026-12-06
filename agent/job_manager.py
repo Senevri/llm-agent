@@ -41,6 +41,7 @@ class JobManager:
         return self._check_job(job_id)
 
     def list(self) -> str:
+        "List dispatched agent jobs and their statuses."
         return self._list_jobs()
 
 
@@ -63,6 +64,9 @@ class JobManager:
 
 
     def _check_job(self, job_id:str) -> str:
+        """
+            Check the status and recent logs of a dispatched agent job.
+        """
         if not self.dispatcher:
             return f"Job {job_id} not found."
         try:
@@ -107,6 +111,21 @@ class JobManager:
             max_turns: int = 40,
             timeout: int = 1800,
         ) -> str:
+            """description: Dispatch an autonomous agent to run a multi-step task in a fresh, isolated workspace.
+        Args:
+            task (str): Complete task brief: goal, constraints, and definition of done.
+            profile (str, optional): Agent profile. Defaults to "software-dev".
+            max_turns (int, optional): Maximum agent turns. Defaults to 40.
+            timeout (int, optional): Maximum runtime in seconds. Defaults to 1800.
+            backend (Optional[str], optional): Backend to use. options:[ollama, mistral, llamacpp, koboldcpp]. Defaults to None.
+            port (Optional[int], optional): Port to use for the agent.. Defaults to None.
+
+        Raises:
+            RuntimeError: _description_
+
+        Returns:
+            str
+        """
             if (
                 not hasattr(self, "dispatcher")
                 or not self.dispatcher

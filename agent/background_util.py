@@ -71,23 +71,27 @@ class BackgroundProcess:
         self.output_queue.put(None)
         return self.result
 
-    def _accepts_parameter(self, name: str) -> bool:
+    def _accepts_parameter(self, name: str, allow_kwargs=False) -> bool:
         try:
             sig = inspect.signature(self.func)
         except (TypeError, ValueError):
             return False
 
         p = sig.parameters.get(name)
-        return (
+        if (
             p is not None
             and p.kind in (
                 inspect.Parameter.POSITIONAL_OR_KEYWORD,
                 inspect.Parameter.KEYWORD_ONLY,
             )
-        ) or any(
+        ):
+            return True
+
+        return allow_kwargs and any(
             p.kind == inspect.Parameter.VAR_KEYWORD
             for p in sig.parameters.values()
         )
+
 
     def _accepts_push_output(self) -> bool:
         return self._accepts_parameter("push_output")
@@ -103,6 +107,12 @@ class BackgroundProcess:
             def push_output(msg: str) -> None:
                 if self._is_running:
                     self.output_queue.put(f"[{time.strftime('%H:%M:%S')}] {msg}")
+
+            # def stop_event() -> None:
+            #     if self._stop_event:
+            #         self.output_queue.put(f"Stop event in backgroundprocess")
+            #         self.result = self.wait(30.0) # random time
+
 
             kwargs = self.kwargs.copy()
 

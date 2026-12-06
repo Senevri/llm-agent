@@ -34,7 +34,7 @@ from prompt_generator import PromptGenerator, find_prompt_dir
 from slashcommands import load_commands, tools_command, load_config, save_config, Script
 from user_profile_manager import UserProfileManager, ContextSnapshot
 from compress import Compressor
-from job_manager import JobManager
+from job_manager import JobManager # Todo: useful but fix!
 
 from uimessage import UIMessageQueue
 #from requests.exceptions import HTTPError
@@ -206,7 +206,7 @@ except (ImportError, Exception) as e:
 
 try:
     from tools import WORKSPACE_DIR
-    from tools.agent_tools import TOOL_MAP as BASE_TOOL_MAP, TOOL_DEFINITIONS as BASE_TOOL_SCHEMAS
+    from tools.agent_tools import TOOL_MAP as BASE_TOOL_MAP, TOOL_DEFINITIONS as BASE_TOOL_SCHEMAS, create_jinja_tool_definition
 except ImportError as e:
     logger.error(f"Failed to import agent tools: {e}")
     BASE_TOOL_MAP = {}
@@ -677,8 +677,8 @@ class LLMRepl:
                         continue
                 cleaned_tail.append(m)
 
-            new_system_prompt = self._build_system_prompt()
-            rebuilt = [new_system_prompt, summary_msg, tool_message, *plan.keep, *cleaned_tail]
+            new_system_prompt_msg = Message("system", self._build_system_prompt()).to_dict()
+            rebuilt = [new_system_prompt_msg, summary_msg, tool_message, *plan.keep, *cleaned_tail]
 
             self.messages = compressor._combine_contents_by_role(rebuilt)
 
@@ -742,6 +742,27 @@ class LLMRepl:
         self.ui_messages.post(self._loop_status_text(), kind="rule", style="green")
         self.no_reply = False        # keep this — it's the re-arm
 
+    def collect_job_updates(self) -> str:
+        """Collect output from running jobs and final results from completed jobs."""
+        updates = []
+
+        with self._jobs_lock:
+            for job_id, tool_result in list(self._jobs.items()):
+                proc = tool_result.result
+
+                if proc.is_running:
+                    output = proc.get_pending_output()
+                else:
+                    output = proc.stop()
+                    del self._jobs[job_id]
+
+                if output:
+                    updates.append(f"#{job_id}:\n" + "\n".join(output))
+                continue
+
+
+        return "Updates from background processes:\n" + "\n---\n".join(updates)
+
 
     def _run_send_message(self):
         with self._state_lock:
@@ -780,6 +801,10 @@ class LLMRepl:
             current_messages.append({"role": "system", "content": warning})
             warning_sent = True
         try:
+            with self._jobs_lock:
+                job_updates = self.collect_job_updates()
+                if job_updates != "Updates from background processes:\n":
+                    current_messages.append(Message("system", job_updates).to_dict())
 
             # json.dumps(self.tool_schemas) # defensive validation
             assert len(self.tool_schemas) > 0
@@ -817,14 +842,17 @@ class LLMRepl:
                 self.ui_messages.post(f"[dim]{self.api.usage.summary()}[/dim]")
 
                 tool_results = self._get_tool_results(msg.tool_calls)
-                # if not tool_results:
-                #     continue
 
-                if len(tool_results) != len(msg.tool_calls):
+                if not tool_results or len(tool_results) != len(msg.tool_calls):
                     raise RuntimeError(
                         f"Tool result mismatch: {len(msg.tool_calls)} calls, "
                         f"{len(tool_results)} results"
                     )
+
+                # Pick any ongoing results and store in jobs.
+                with self._jobs_lock:
+                    for result in [{r.tool_call_id: r} for r in  tool_results if isinstance(r.result, BackgroundProcess)]:
+                        self._jobs.update(result)
 
                 with self._state_lock:
                     self.messages.extend(tool_results)
@@ -941,57 +969,44 @@ class LLMRepl:
                 return "stopped"
             if self.api.usage.last_prompt_tokens >= self.api.context_limit * TRIM_PCT/100:
                 needs_trim = True
-        # Release state lock
 
-        if self.worker:
-            self.worker.profile_update = []
+            if self.worker:
+                self.worker.profile_update = []
+
         if needs_trim:
             response = self._request_chat_completion(
-                [{"role": "system", "content": self.system_prompt},
-                {"role": "user", "content": ("running low on context, update and compress memories and todos, "
-                                                "create a gist file, emergency trim at 90 percent context usage")}],
+                [Message("system", self.system_prompt).to_dict(),
+                 Message("user", ("running low on context, update and compress memories and todos, "
+                                "create a gist file, emergency trim at 90 percent context usage")).to_dict()],
                 tools=None, tool_choice=None
                 )
 
             self.ui_messages.post(response)
             self._trim_context()
-
-        while isinstance(self.loop_task, SimpleLoopTask):
-            if self.agent_active:
-                # LLM is busy. Wait a bit and let the loop iterate.
-                # DO NOT call get_next_input() here, or we pop content prematurely.
-
-                #await asyncio.sleep(0.5)
-                time.sleep(0.5)
-            # Priority 2: Loop task has more inputs
-            if (not self.agent_active) and isinstance(self.loop_task, SimpleLoopTask):
-                next_input = self.loop_task.get_next_input() or ""
-                # tick
-                if next_input:
-                    if self.status=="stop":
-                        self.loop_task.stop()
-                        self.loop_task.cleanup()
-                        self.ui_messages.post("[yellow]Loop halted: REPL is in 'stop' state.[/yellow]")
-                    else:
-                        with self._state_lock:
-                            self.input_queue.put(Message("user", next_input).to_dict())
-                            self.agent_active = True
-                    continue
-                next_input = None
+        while isinstance(self.loop_task, SimpleLoopTask) or self.agent_active:
+            if self.loop_task and not self.agent_active:
+                next_input = self.loop_task.get_next_input() # KISS and stable
+                if self.status=="stop":
+                    self.loop_task.stop()
+                    self.loop_task.cleanup()
+                    self.ui_messages.post("[yellow]Loop halted: REPL is in 'stop' state.[/yellow]")
+                elif not next_input:
+                    # No next input.
+                    self.loop_task.stop()
+                    self.loop_task.cleanup()
+                    self.ui_messages.post("[blue]Loop finished.[/blue]")
+                    #User might have put something into input queue, let's not exit thoughtlessly
+                    if self.input_queue.empty():
+                        return
+                else:
+                    self.ui_messages.post(f"[green]Loop task: {next_input}[/green]")
+                    with self._state_lock:
+                        self.input_queue.put(Message("user", next_input).to_dict())
 
 
-            # Run the send message loop
-            while self.agent_active:
-                #Feels wasteful to not return something
-                result = self._run_send_message()
-                if result and result.startswith("API Error"): break
-        else:
-            while self.agent_active:
-                #Feels wasteful to not return something
-                result = self._run_send_message()
-                if result and result.startswith("API Error"): break
-
-
+            #Feels wasteful to not return something
+            result = self._run_send_message()
+            if result and result.startswith("API Error"): break
 
 
     # (_summarize_tool_output removed 2026-12-02: dead code; see methods_backup.py)
@@ -1379,14 +1394,14 @@ class LLMRepl:
                                 console.print("[dim]Processing queued input...[/dim]")
                             except queue.Empty:
                                 pass
+
                         if not user_input or user_input in ("", "None"): # Weird bug
-                            if not self.loop_task:
-                                self.status="run"
-                                user_input = await self.get_user_prompt(prompt_session)
-                                # logger.warning(user_input)
-                                if user_input in ["keyboard_interrupt", "stop", "quit"]:
-                                    self._draw_end_rule()
-                                    raise KeyboardInterrupt("Interrupted by User")
+                            self.status="run"
+                            user_input = await self.get_user_prompt(prompt_session)
+                            # logger.warning(user_input)
+                            if user_input in ["keyboard_interrupt", "stop", "quit"]:
+                                self._draw_end_rule()
+                                raise KeyboardInterrupt("Interrupted by User")
 
                         messages = self.user_messages
                         self.user_messages = []
@@ -1412,10 +1427,6 @@ class LLMRepl:
                                 console.print(result)
                             user_input = ""
                             continue
-
-
-
-
                         # Pass to LLM
                         #
 
@@ -1439,6 +1450,7 @@ class LLMRepl:
                         if self.loop_task:
                             try:
                                 self.loop_task.stop()
+                                self.loop_task.cleanup()
                                 logger.warning("Loop task interrupted!")
                                 continue
                             except Exception as e:
@@ -1611,90 +1623,6 @@ def fast_llm_complete(prompt:str, temperature:float, max_tokens:int) -> str:
 # --- Module-level tool helpers ----------------------------------------------------
 # --- Unified skill/tool registry -----------------------------------------------
 
-REPL_TOOL_DEFINITIONS: List[Dict[str, Any]] = [
-    {
-        "type": "function",
-        "function": {
-            "name": "dispatch_agent",
-            "description": (
-                "Dispatch an autonomous agent to run a multi-step task "
-                "in a fresh, isolated workspace."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "task": {
-                        "type": "string",
-                        "description": "Complete task brief: goal, constraints, and definition of done.",
-                    },
-                    "profile": {
-                        "type": "string",
-                        "description": "Agent profile. Defaults to engineering.",
-                    },
-                    "max_turns": {
-                        "type": "integer",
-                        "description": "Maximum agent turns.",
-                    },
-                    "timeout": {
-                        "type": "integer",
-                        "description": "Maximum runtime in seconds.",
-                    },
-                    "backend": {
-                        "type": "string",
-                        "description": "Backend to use. options:[ollama, mistral, llamacpp, koboldcpp]",
-                    },
-                    "port": {
-                        "type": "integer",
-                        "description": "Port to use for the agent.",
-                    }
-                },
-                "required": ["task"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "check_job",
-            "description": "Check the status and recent logs of a dispatched agent job.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "job_id": {"type": "string"},
-                },
-                "required": ["job_id"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "list_jobs",
-            "description": "List dispatched agent jobs and their statuses.",
-            "parameters": {
-                "type": "object",
-                "properties": {},
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "stop_loop",
-            "description": ("You may stop the autonomous session using stop_loop "
-                            "when the task is complete or when a genuine blocker "
-                            "prevents further progress. Do not use it merely "
-                            "because you have completed a phase or have nothing "
-                            "immediately obvious to do."),
-            "parameters": {
-                "type": "object",
-                "properties": {},
-            },
-        },
-    },
-]
-
-
 def create_tool_registry(repl: LLMRepl) -> ToolRegistry:
     """Build a per-REPL registry from existing tool definitions and callables."""
 
@@ -1726,7 +1654,28 @@ def create_tool_registry(repl: LLMRepl) -> ToolRegistry:
 
     _jobmgr = JobManager(repl)
 
+    def kill_zombie(tool_call_id:str):
+        """Stops a background tool call thread.
+        Args:
+            tool_call_id (str): id for the background call to stop
+        """
+        with repl._jobs_lock:
+            tool_call = repl._jobs.get(tool_call_id, None)
+
+        if tool_call is None:
+            return f"ID {tool_call_id} not found in jobs: {list(repl._jobs.keys())}"
+
+        result = tool_call.stop()
+        return f"Final result: {str(result)}"
+
+
+
     def stop_loop():
+        """You may stop the autonomous session using stop_loop
+        when the task is complete or when a genuine blocker
+        prevents further progress. Do not use it merely
+        because you have completed a phase or have nothing
+        immediately obvious to do."""
         task = repl.loop_task
         if task is None:
             return "No loop task running."
@@ -1737,18 +1686,15 @@ def create_tool_registry(repl: LLMRepl) -> ToolRegistry:
 
     # Bind REPL-specific functions to this instance.
     repl_functions = {
-        "dispatch_agent": _jobmgr._dispatch_agent_job,
-        "check_job": _jobmgr._check_job,
-        "list_jobs": _jobmgr._list_jobs,
+        # "dispatch_agent": _jobmgr._dispatch_agent_job,
+        # "check_job": _jobmgr._check_job,
+        # "list_jobs": _jobmgr._list_jobs,
         "stop_loop": stop_loop,
+        "kill_zombie": kill_zombie
     }
-    definitions.extend(REPL_TOOL_DEFINITIONS)
+    for tool_name, tool_fn in repl_functions.items():
+        definitions.append(create_jinja_tool_definition(tool_fn, tool_name))
 
-    # if platform.system() == "Windows":
-    #     logger.warning("REPL tool registry: Windows detected; disabling 'dispatch_agent' tool.")
-    #     for fn in ["dispatch_agent", "check_job", "list_jobs"]:
-    #         repl_functions.pop(fn, None)
-    #     #definitions = [d for d in definitions if d.get("function", {}).get("name") != "dispatch_agent"]
     if conf:
         if conf.get("enabled_tools"):
             definitions = [d for d in definitions if d.get("function", {}).get("name") in conf["enabled_tools"]]
