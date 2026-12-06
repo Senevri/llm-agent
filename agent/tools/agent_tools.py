@@ -533,21 +533,7 @@ tools = [
             "required": ["command"]
         }
     },
-    {
-
-        "name": "read_file",
-        "description": "Read contents of a file by path. Fails if file is too large.",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "path": {"type": "string"},
-                "start_line": {"type": "integer", "description": "Start line (inclusive), default 1"},
-                "max_lines": {"type": "integer", "description": "Maximum number of lines to read, default 0 (unlimited)"},
-                "max_chars": {"type": "integer", "description": "Maximum number of characters to read"}
-                },
-            "required": ["path"]
-        }
-    },
+    # read_file: auto-generated via create_jinja_tool_definition in _build_read_file_definition
     {
         "name": "read_file_lines",
         "description": "Read specific lines of a file (1-indexed), with added line numbers. Useful for large files"
@@ -688,7 +674,8 @@ TOOL_DEFINITIONS = build_tool_definitions(
     EDIT_TOOL_DEFINITIONS,
     CHDIR_TOOL_DEFINITIONS.values(),
     jinja_def,
-    create_jinja_tool_definition(replace_lines_in_file, "replace_lines")
+    create_jinja_tool_definition(replace_lines_in_file, "replace_lines"),
+    create_jinja_tool_definition(read_file),
 )
 
 
