@@ -104,6 +104,19 @@ def _download(pkg: str, dest: Path) -> tuple[int, str]:
 
 
 def install_deb_package(package: str, with_deps: bool = True) -> str:
+    """
+    description: Install a Debian/Ubuntu package into ~/.local WITHOUT root, by downloading the
+    .deb and extracting it (dpkg -x). Binaries go to ~/.local/bin (on PATH).
+    Does NOT run maintainer scripts and does NOT put shared libraries on the
+    linker path. Use this when a package is available in apt sources but the
+    system apt is locked (non-root, read-only /). For Python packages use
+    `pip install --user` instead.
+
+    parameters:
+      package: Debian package name, e.g. 'jq' or 'libimage-exiftool-perl'.
+      with_deps: Also fetch direct runtime dependencies (not already installed). Default true.
+
+    """
     pkg = (package or "").strip()
     if not PKG_RE.match(pkg):
         return f"Error: invalid package name: {package!r}"
