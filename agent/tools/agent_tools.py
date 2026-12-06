@@ -138,6 +138,7 @@ files = Files()
 # --- Tool Implementations ---
 
 def tool_now() -> str:
+    """Get the current date and time in ISO 8601 format."""
     return datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
 
 DEFAULT_READ_CHARS = 12_000
@@ -165,8 +166,16 @@ def read_file(
     path: str,
     start_line: int = 1,
     max_lines: int = 0,
-    max_chars: int = DEFAULT_READ_CHARS,):
-    """ Read lines from a file. with paging and utf-8 encoding. """
+    max_chars: int = DEFAULT_READ_CHARS,
+):
+    """Read lines from a file, with paging and UTF-8 encoding.
+
+    Args:
+        path: Path to the file
+        start_line: Starting line number (1-based)
+        max_lines: Maximum number of lines to read (0 = read all)
+        max_chars: Maximum number of characters to return
+    """
     try:
         lines = files.read_file(path)
         if not isinstance(lines, list) and not lines:
@@ -237,7 +246,20 @@ def to_relative(path):
         return str(path)
 
 
-def replace_lines_in_file(path: Union[str, Path], lines: List[str], start_line: int, orig_lines: List[str]) -> str:
+def replace_lines_in_file(
+    path: Union[str, Path],
+    lines: List[str],
+    start_line: int,
+    orig_lines: List[str]
+) -> str:
+    """Replace lines in a file. Safe for large files.
+
+    Args:
+        path: Path to the file
+        lines: New lines to replace with
+        start_line: 1-based start line number
+        orig_lines: Original lines that should match for safety
+    """
     path = _relative_paths_helper(str(path))
     try:
         file_lines = files.read_file(path)
@@ -295,7 +317,7 @@ def read_file_lines(path: str, start_line: int = 1, end_line: int | None = None)
         return f"Error reading lines: {str(e)}"
 
 def search_file(path: str, query: str) -> str:
-    """Search for a string within a file and return matching lines with line numbers."""
+    """Search for a LITERAL substring (case-sensitive)."""
     path = _relative_paths_helper(path)
     logger.info(f"Searching for '{query}' in file: {to_relative(path)}")
     def _search_file(path: str, query: str) -> list[str]:
@@ -475,20 +497,20 @@ if platform.system() == "Linux":
 
 # Tool definitions for the LLM
 tools = [
-    {
-        "name": "replace_lines",
-        "description": "Replace lines in a file. Safe for large files.",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "path": {"type": "string"},
-                "lines": {"type": "array", "items": {"type": "string"}},
-                "start_line": {"type": "integer"},
-                "orig_lines": {"type": "array", "items": {"type": "string"}},
-            },
-            "required": ["path", "lines", "start_line", "orig_lines"]
-        }
-    },
+    # {
+    #     "name": "replace_lines",
+    #     "description": "Replace lines in a file. Safe for large files.",
+    #     "parameters": {
+    #         "type": "object",
+    #         "properties": {
+    #             "path": {"type": "string"},
+    #             "lines": {"type": "array", "items": {"type": "string"}},
+    #             "start_line": {"type": "integer"},
+    #             "orig_lines": {"type": "array", "items": {"type": "string"}},
+    #         },
+    #         "required": ["path", "lines", "start_line", "orig_lines"]
+    #     }
+    # },
     {
 
         "name": "python_repl",
@@ -665,7 +687,8 @@ TOOL_DEFINITIONS = build_tool_definitions(
     CLOUD_IMAGE_GEN_TOOL_DEFINITION,
     EDIT_TOOL_DEFINITIONS,
     CHDIR_TOOL_DEFINITIONS.values(),
-    jinja_def
+    jinja_def,
+    create_jinja_tool_definition(replace_lines_in_file, "replace_lines")
 )
 
 
