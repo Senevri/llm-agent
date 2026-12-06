@@ -30,7 +30,8 @@ class CommandDispatcher:
             return None
         logger.debug("Executing command: %s", entry)
         try:
-            return entry["handler"](self.repl, *args, **kwargs)
+            result = entry["handler"](self.repl, *args, **kwargs)
+            if result is None: return True
         except TypeError as e:
             return f"Error: {e} {entry} with args {args} and kwargs {kwargs}"
 
