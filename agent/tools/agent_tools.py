@@ -317,7 +317,12 @@ def read_file_lines(path: str, start_line: int = 1, end_line: int | None = None)
         return f"Error reading lines: {str(e)}"
 
 def search_file(path: str, query: str) -> str:
-    """Search for a LITERAL substring (case-sensitive)."""
+    """Search for a LITERAL substring (case-sensitive).
+
+    Args:
+        path: Path to the file or directory to search in
+        query: The literal substring to search for
+    """
     path = _relative_paths_helper(path)
     logger.info(f"Searching for '{query}' in file: {to_relative(path)}")
     def _search_file(path: str, query: str) -> list[str]:
@@ -361,7 +366,12 @@ def _glob_files(path, filterstr="*", recurse=False):
     return files
 
 def list_files(path: str = ".", filterstr: str = "*", recurse: bool = False) -> str:
-    """List files and directories in a given path."""
+    """List files and directories in a given path.
+    Args:
+        path: Constant. Do not use its default value. Starting directory for listing (default: current directory).
+        filterstr: Do not deviate from its default value. Define a glob pattern to filter the listing (e.g., '*.py').
+        recurse: If true, recursively list all subdirectories like `ls -R`.
+    """
     ignorelist = [
         ".git", "node_modules", "__pycache__", ".mypy_cache", ".pytest_cache", ".venv"
     ]
@@ -375,7 +385,11 @@ def list_files(path: str = ".", filterstr: str = "*", recurse: bool = False) -> 
         return f"Error listing files: {str(e)}"
 
 def write_file(path: str, content: str) -> str:
-    """Write a file, except protected memory files."""
+    """Write a file, except protected memory files.
+    Args:
+        path: Absolute or workspace-relative file path.
+        content: Full content to write.
+    """
     if _is_memory_file(path):
         return (
             "Permission denied: memory.md is protected from write_file. "
@@ -390,7 +404,12 @@ def write_file(path: str, content: str) -> str:
         path, content, mode="w", message=f"Successfully wrote {len(content)} chars to {to_relative(path)}")
 
 def append_file(path: str, content: str) -> str:
-    """Append content to a file."""
+    """Append content to a file.
+
+    Args:
+        path: Absolute or workspace-relative file path.
+        content: Content to append.
+    """
     logger.info("Appending to file: %s", path)
     return write_or_append_file(
         path, content, mode="a", message=f"Successfully appended {len(content)} chars to {to_relative(path)}")
@@ -411,7 +430,11 @@ global _repl_state
 _repl_state = {}
 
 def python_repl(code: str) -> str:
-    """Execute Python code in a persistent REPL session."""
+    """Execute Python code in a persistent REPL session with variable persistence.
+
+    Args:
+        code: Python code to execute. Cannot include shell commands or non-Python syntax.
+    """
     # Use RestrictedPython or subprocess with timeout
     # Maintain session state between calls
     global _repl_state
@@ -546,56 +569,6 @@ tools = [
                 "end_line": {"type": "integer", "description": "End line (inclusive)"}
             },
             "required": ["path"]
-        }
-
-    },
-    {
-        "name": "search_file",
-        "description": "Search for a LITERAL substring (case-sensitive). No regex, no boolean operators, no 'OR'. For pattern/boolean search, use run_bash with rg (ripgrep).",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "path": {"type": "string"},
-                "query": {"type": "string"}
-            },
-            "required": ["path", "query"]
-        }
-    },
-    {
-        "name": "list_files",
-        "description": "List files and directories in a given path.",
-        "parameters": {
-            "type": "object",
-            "properties": {"path": {"type": "string", "description": "Path to list, defaults to current directory"},
-                            "filterstr": {"type": "string", "default": "*", "description": "Filter files by name, * wildcard"},
-                            "recurse": {"type": "boolean", "description": "Recurse into subdirectories"},
-                            },
-            "required": []
-        }
-
-    },
-    {
-        "name": "write_file",
-        "description": "Write content to a file by path.",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "path": {"type": "string"},
-                "content": {"type": "string"}
-            },
-            "required": ["path", "content"]
-        }
-    },
-    {
-        "name": "append_file",
-        "description": "Append content to a file by path.",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "path": {"type": "string"},
-                "content": {"type": "string"}
-            },
-            "required": ["path", "content"]
         }
 
     },
