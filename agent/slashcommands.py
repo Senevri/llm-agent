@@ -16,7 +16,7 @@ import logging
 from httpx2 import ConnectError, HTTPError
 
 from tools import WORKSPACE_DIR
-from llm_utils import _role, Message
+from llm_utils import _role, Message, _relative_paths_helper
 from backend import DRIVERS, LLMBackend
 from custom_logger import setup_logging
 
@@ -590,12 +590,6 @@ def tools_command(repl, *args, **kwargs):
             if len(args) < 2:
                 raise ValueError("Usage: /tools call <tool> [key=value ...]")
 
-            kwargs = dict([
-                    arg.split("=", 1)
-                    for arg in args[2:]
-                    if "=" in arg
-                ])
-
             return repl.tool_registry.execute(args[1], **kwargs)
 
 
@@ -727,7 +721,7 @@ def get_config_representation(repl):
 def save_config(repl, *args, **kwargs):
 
     if args:
-        conf_path = Path(args[0])
+        conf_path = Path(_relative_paths_helper(args[0]))
     else:
         conf_path = Path(Path.cwd() / "llm_repl.yaml")
     # repl.ui_messages.post(Markdown(f"```yaml\n{yaml.dump(repl_representation)}\n```"))
@@ -737,7 +731,7 @@ def save_config(repl, *args, **kwargs):
 
 def load_config(repl, *args, **kwargs) -> Optional[LLMBackend] :
     if args:
-        conf_path = Path(args[0])
+        conf_path = Path(_relative_paths_helper(args[0]))
     else:
         conf_path = Path(Path.cwd() / "llm_repl.yaml")
     conf = {}
@@ -884,7 +878,6 @@ def read_command(repl, *args, **kwargs):
         repl.ui_messages.post(contents) # raw output
 
 def shell_command(repl, *args, **kwargs):
-    console = repl.ui_console
     # Join the args back into a single string so the user can use shell operators
     command_str = " ".join(args)
     repl.ui_messages.post(f"[dim]Executing: {command_str}[/dim]")
@@ -892,3 +885,4 @@ def shell_command(repl, *args, **kwargs):
     result = run_shell(command_str, cwd=Path.cwd(), executable=repl.config.get("executable", None))
 
     repl.ui_messages.post(result)
+    return result
