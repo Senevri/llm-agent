@@ -506,18 +506,18 @@ class LLMRepl:
         if self._shutdown_done:
             return
         self._shutdown_done = True
-
-        try:
-            self.messages.append(
-                {"role": "system", "content": "System is shutting down. Save memories, plans and notes NOW. "
-                "Create a gist file to pass to the next run."}
-            )
-            # self._request_chat_completion(self.messages, tools=self.tool_schemas, tool_choice="auto", temperature=0.2)
-            if not self.taskrouter:
-                self.taskrouter = TaskRouter(self.backend, self.model)
-            self.taskrouter.create("memory", messages=self.messages, tools=self.tool_schemas, tool_choice="auto", temperature=0.2)
-        except Exception as e:
-            logger.error("Memory didn't work: %s", e)
+        if not self.config.get("no_passover", False) == "true":
+            try:
+                self.messages.append(
+                    {"role": "system", "content": "System is shutting down. Save memories, plans and notes NOW. "
+                    "Create a gist file to pass to the next run."}
+                )
+                # self._request_chat_completion(self.messages, tools=self.tool_schemas, tool_choice="auto", temperature=0.2)
+                if not self.taskrouter:
+                    self.taskrouter = TaskRouter(self.backend, self.model)
+                self.taskrouter.create("memory", messages=self.messages, tools=self.tool_schemas, tool_choice="auto", temperature=0.2)
+            except Exception as e:
+                logger.error("Memory didn't work: %s", e)
         try:
             save_config(self)
         except Exception as e:
@@ -1176,7 +1176,7 @@ class LLMRepl:
         except Exception:
             logger.exception("Failed to process command %s", command)
             return False, None
-        if status:
+        if status is not None:
             # logger.info(f"Command status: {status}")
             if isinstance(status, LoopTask):
                 self.loop_task = status
