@@ -36,6 +36,7 @@ class BackgroundProcess:
         self._is_running = False
         self.result: Any = None
         self.error: Optional[Exception] = None
+        self._stop_event = threading.Event()
 
     def start(self) -> None:
         if self._is_running:
@@ -58,6 +59,7 @@ class BackgroundProcess:
 
     def stop(self) -> Any:
         self._is_running = False
+        self._stop_event.set()
         if self._thread:
             self._thread.join()
             self._thread = None
@@ -69,24 +71,32 @@ class BackgroundProcess:
         self.output_queue.put(None)
         return self.result
 
-    def _accepts_push_output(self) -> bool:
+    def _accepts_parameter(self, name: str) -> bool:
         try:
             sig = inspect.signature(self.func)
         except (TypeError, ValueError):
             return False
 
-        for p in sig.parameters.values():
-            if p.kind == inspect.Parameter.VAR_KEYWORD:
-                return True
-
-        p = sig.parameters.get("push_output")
+        p = sig.parameters.get(name)
         return (
             p is not None
             and p.kind in (
                 inspect.Parameter.POSITIONAL_OR_KEYWORD,
                 inspect.Parameter.KEYWORD_ONLY,
             )
+        ) or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD
+            for p in sig.parameters.values()
         )
+
+    def _accepts_push_output(self) -> bool:
+        return self._accepts_parameter("push_output")
+
+
+    def _accepts_stop_event(self) -> bool:
+        return self._accepts_parameter("stop_event")
+
+
 
     def _run_worker(self) -> None:
         try:
@@ -95,6 +105,9 @@ class BackgroundProcess:
                     self.output_queue.put(f"[{time.strftime('%H:%M:%S')}] {msg}")
 
             kwargs = self.kwargs.copy()
+
+            if self._accepts_stop_event():
+                kwargs["stop_event"] = self._stop_event
 
             if self._accepts_push_output():
                 kwargs["push_output"] = push_output

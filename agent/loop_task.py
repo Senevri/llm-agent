@@ -215,7 +215,12 @@ def _parse_timedelta(kwargs):
     return timedelta(hours=hours, minutes=minutes, seconds=seconds)
 
 def loop (repl, *args, **kwargs):
-
+    """
+    loops repl without extra input.
+    <start|stop|check|simple> hours=0 minutes=0 seconds=0
+    task=<prompt> note=<first oneshot message>
+    todo=<anything, adds /todo items to loop as emissions>
+    """
     if "start" in args:
         task_prompt = kwargs.get("task", None)
         if not task_prompt:

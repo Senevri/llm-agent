@@ -60,13 +60,13 @@ def load_commands():
             "help": "",
         },
         "clear": {
-            "help": "reset"
+            "help": "reset, empties message queue"
         },
         "sys": {
             "help": "display current system prompt or <prompt> set system prompt",
         },
         "model": {
-            "help": "<name> change model",
+            "help": "<name> change model, no args, lists models in current backend",
         },
 
         "history": {
@@ -85,7 +85,10 @@ def load_commands():
             "help": "show help",
         },
         "loop": {
-            "help": "<start|stop> hours=0 minutes=0 seconds=0 task=<prompt> loop task",
+            "help": ("loops repl without extra input. "
+                     "<start|stop|check|simple> hours=0 minutes=0 seconds=0 "
+                     "task=<prompt> note=<first oneshot message> "
+                     "todo=<anything, adds /todo items to loop as emissions> "),
         },
         "todo": {
             "help": "<add|list|rm> add/list/remove tasks",
@@ -226,6 +229,9 @@ def _switch_repl_backend(
     return api
 
 def alias_command(repl, *args, **kwargs):
+    """    <alias> <command> <args> set alias |
+    <alias set <alias> <python|bash> <script>> |
+    <alias set <alias> <command string>>"""
     console = repl.ui_console
     if len(args) < 2:
         # note: Print has implicit newlines
@@ -260,25 +266,6 @@ def clear_command(repl, *args, **kwargs):
             {"role": "system", "content": repl.system_prompt}
         ]
     repl.ui_messages.post("[yellow]Conversation history cleared.[/yellow]")
-
-def status_command(repl, *args, **kwargs):
-    # TODO: other status here?
-    repl.no_reply = False
-    repl._draw_statusbar(force=True)
-    console = repl.ui_console
-    if hasattr(repl, 'current_bg_task') and repl.current_bg_task:
-        status = "🟢 Running" if repl.current_bg_task.is_running else "🏁 Finished"
-        repl.ui_messages.post(f"[bold]Background Task Status:[/bold] {status}")
-
-        # Force a drain of the queue to show history
-        outputs = repl.current_bg_task.get_pending_output()
-        if outputs:
-            repl.ui_messages.post("[dim]--- Recent Output ---[/dim]")
-            for msg in outputs:
-                repl.ui_messages.post(f"[dim]{msg}[/dim]")
-    else:
-        repl.ui_messages.post("[faded]No background tasks currently running.[/faded]")
-    repl.ui_messages.post(f"[faded]{repl.api.usage.summary()}[/faded]")
 
 # --- attribute-path mechanism: pure, stable, unit-testable -------------------
 
@@ -439,86 +426,16 @@ def repl_command(repl, *args, **kwargs):
             return None
 
     return _describe(attr, repl.ui_messages)
-def profile_command(repl, *args, **kwargs):
-    console = repl.ui_console
-    repl.ui_messages.post(Panel(repl.profile_manager.get_profile_string(), title="User Profile"))
-    repl.ui_messages.post("[yellow]Profile saved.[/yellow]")
-
-def quit_command(repl, *args, **kwargs):
-    console = repl.ui_console
-    repl.ui_messages.post("[yellow]Goodbye![/yellow]")
-    repl.shutdown()
-    repl.status="stop"
-    return "quit"
-
-def stub(repl, *args, **kwargs):
-            return "stub"
-
-def help(repl, *args, **kwargs):
-    console = repl.ui_console
-    _, command_definitions = load_commands()
-    def get_aliases(v):
-        return  (
-            f" (aliases: {', '.join(v['aliases'])})"
-            if v.get("aliases") else ""
-            )
-
-    cmd_help = "\n".join([f"    /{k}: {v['help'] or get_aliases(v)}" for k, v in command_definitions.items()])
-    help_text = textwrap.dedent(f"""
-        Commands:
-            /help - show this help
-            /backend <backend> port=<port> model=<model> - switch backend
-        """)
-    repl.ui_messages.post(help_text + cmd_help)
-
-def system_prompt_command(repl, *args, **kwargs):
-    if len(args) < 1:
-        repl.ui_messages.post(f"[blue]Current system prompt[/blue]: {repl.system_prompt}")
-        return
-    with repl._state_lock:
-        repl.base_system_prompt = args[0].strip()
-        repl.system_prompt = repl._build_system_prompt()
-        repl.messages = [{"role": "system", "content": repl.system_prompt}] + repl.messages[1:]
-    repl.ui_messages.post("[yellow]System prompt updated.[/yellow]")
-
-def backend_command(repl, *args, **kwargs):
-    try:
-        old_backend = [repl.backend, repl.api.port, repl.api.model, repl.client]
-    except AttributeError:
-        old_backend = [repl.backend, None, None, None]
-
-    if len(args) < 1:
-        repl.ui_messages.post(f"available backends: {', '.join(DRIVERS.keys())} (default: {repl.backend})")
-        return
-    with repl._state_lock:
-        if args[0] not in DRIVERS.keys():
-            repl.ui_messages.post(f"[red]Backend {args} not found in {DRIVERS.keys()}[/red]")
-            return
-        repl.backend = args[0]
-        try:
-            port =  kwargs.get("port")
-            model = kwargs.get("model")
-            base_url = kwargs.get("base_url")
-            api = _switch_repl_backend(repl, repl.backend, port=port, model=model, base_url=base_url)
-            repl.api = api
-        except (ConnectError, HTTPError, ValueError) as e:
-            logger.exception(e)
-            pd = " ".join(args[1:])
-            repl.ui_messages.post(f"[red]Failed to switch backend: {pd}{e}[/red]")
-            repl.backend = old_backend[0]
-            return
-        logger.debug("reloading profiles")
-        repl.prompt_gen.reload_profiles()
-        repl.base_system_prompt = repl.prompt_gen.generate_prompt(repl.current_role)
-        repl.system_prompt = repl._build_system_prompt()
-        repl.messages = [{"role": "system", "content": repl.system_prompt}] + repl.messages[1:]
-    # save conf
-    save_config(repl)
-    repl.ui_messages.post(f"[yellow]Backend switched to: {repl.backend}[/yellow]")
-    repl._draw_statusbar(force=True)
 
 def tools_command(repl, *args, **kwargs):
-    console = repl.ui_console
+    """
+    list available tools.
+    Args: <reload|off|on>
+    banned: list banned, enable_all enables unbanned tools
+    or allow|deny|enable|disable|ban|unban <tool|*>
+    call <tool> key=value
+    """
+
     if "reload" in args:
         repl.skills_manager.discover_skills()
         repl.tool_registry = repl.create_tool_registry(repl)
@@ -531,6 +448,15 @@ def tools_command(repl, *args, **kwargs):
     elif "on" in args:
         repl.notools = False
         repl.ui_messages.post("[yellow]Tools enabled.[/yellow]")
+        return
+    elif "banned" == args[0]:
+        # List banned tools
+        banned = repl.tool_registry.get_banned_tools()
+        repl.ui_messages.post("[red]Banned tools:[/red]")
+        if banned:
+            repl.ui_messages.post(f' - {", ".join(banned)}')
+        else:
+            repl.ui_messages.post("  (none)")
         return
     elif args and len(args) > 1:
         if "allow" == args[0]:
@@ -576,15 +502,6 @@ def tools_command(repl, *args, **kwargs):
                 repl.tool_registry.unban_tool(arg)
                 repl.ui_messages.post(f"[green]Unbanned tool: {arg}[/green]")
             return
-        elif "banned" == args[0]:
-            # List banned tools
-            banned = repl.tool_registry.get_banned_tools()
-            repl.ui_messages.post("[red]Banned tools:[/red]")
-            if banned:
-                repl.ui_messages.post(f' - {", ".join(banned)}')
-            else:
-                repl.ui_messages.post("  (none)")
-            return
         elif "call" == args[0]:
 
             if len(args) < 2:
@@ -607,6 +524,141 @@ def tools_command(repl, *args, **kwargs):
         repl.ui_messages.post(f' - {", ".join(banned)}')
     else:
         repl.ui_messages.post("  (none)")
+
+
+def load_command(repl, *args, **kwargs):
+    """Loads a file to message queue"""
+    fname = args[0].strip()
+    contents = _read_file(fname)
+    if not contents:
+        return f"Failed to read file {fname}"
+
+    fence = _make_fence(contents)
+    message = f"Contents of {fname}:\n{fence}\n{contents}\n{fence}\n"
+
+
+    # Fire it to the background queue instead of blocking
+    if not repl.agent_active:
+        repl._start_background_send(message)
+    else:
+        repl.pending_user_inputs.put(message)
+    return (message)
+
+
+
+def shell_command(repl, *args, **kwargs):
+    # Join the args back into a single string so the user can use shell operators
+    command_str = " ".join(args)
+    repl.ui_messages.post(f"[dim]Executing: {command_str}[/dim]")
+
+    result = run_shell(command_str, cwd=Path.cwd(), executable=repl.config.get("executable", None))
+
+    repl.ui_messages.post(result)
+    return result
+
+
+
+# --- REPL sugar, could be implemented via alias etc. --------------------------
+
+def status_command(repl, *args, **kwargs):
+    # TODO: other status here?
+    repl.no_reply = False
+    repl._draw_statusbar(force=True)
+    console = repl.ui_console
+    if hasattr(repl, 'current_bg_task') and repl.current_bg_task:
+        status = "🟢 Running" if repl.current_bg_task.is_running else "🏁 Finished"
+        repl.ui_messages.post(f"[bold]Background Task Status:[/bold] {status}")
+
+        # Force a drain of the queue to show history
+        outputs = repl.current_bg_task.get_pending_output()
+        if outputs:
+            repl.ui_messages.post("[dim]--- Recent Output ---[/dim]")
+            for msg in outputs:
+                repl.ui_messages.post(f"[dim]{msg}[/dim]")
+    else:
+        repl.ui_messages.post("[faded]No background tasks currently running.[/faded]")
+    repl.ui_messages.post(f"[faded]{repl.api.usage.summary()}[/faded]")
+
+def profile_command(repl, *args, **kwargs):
+    console = repl.ui_console
+    repl.ui_messages.post(Panel(repl.profile_manager.get_profile_string(), title="User Profile"))
+    repl.ui_messages.post("[yellow]Profile saved.[/yellow]")
+
+def quit_command(repl, *args, **kwargs):
+    console = repl.ui_console
+    repl.ui_messages.post("[yellow]Goodbye![/yellow]")
+    repl.shutdown()
+    repl.status="stop"
+    return "quit"
+
+def stub(repl, *args, **kwargs):
+            return "stub"
+
+def help(repl, *args, **kwargs):
+    console = repl.ui_console
+    _, command_definitions = load_commands()
+    def get_aliases(v):
+        return  (
+            f" (aliases: {', '.join(v['aliases'])})"
+            if v.get("aliases") else ""
+            )
+
+    cmd_help = "\n".join([f"    /{k}: {v['help'] or get_aliases(v)}" for k, v in command_definitions.items()])
+    help_text = textwrap.dedent(f"""
+        Commands:
+            /help - show this help
+            /backend <backend> port=<port> model=<model> - switch backend
+        """)
+    repl.ui_messages.post(help_text + cmd_help)
+
+
+def system_prompt_command(repl, *args, **kwargs):
+    """display current system prompt or <prompt> set system prompt"""
+    if len(args) < 1:
+        repl.ui_messages.post(f"[blue]Current system prompt[/blue]: {repl.system_prompt}")
+        return
+    with repl._state_lock:
+        repl.base_system_prompt = args[0].strip()
+        repl.system_prompt = repl._build_system_prompt()
+        repl.messages = [{"role": "system", "content": repl.system_prompt}] + repl.messages[1:]
+    repl.ui_messages.post("[yellow]System prompt updated.[/yellow]")
+
+
+def backend_command(repl, *args, **kwargs):
+    try:
+        old_backend = [repl.backend, repl.api.port, repl.api.model, repl.client]
+    except AttributeError:
+        old_backend = [repl.backend, None, None, None]
+
+    if len(args) < 1:
+        repl.ui_messages.post(f"available backends: {', '.join(DRIVERS.keys())} (default: {repl.backend})")
+        return
+    with repl._state_lock:
+        if args[0] not in DRIVERS.keys():
+            repl.ui_messages.post(f"[red]Backend {args} not found in {DRIVERS.keys()}[/red]")
+            return
+        repl.backend = args[0]
+        try:
+            port =  kwargs.get("port")
+            model = kwargs.get("model")
+            base_url = kwargs.get("base_url")
+            api = _switch_repl_backend(repl, repl.backend, port=port, model=model, base_url=base_url)
+            repl.api = api
+        except (ConnectError, HTTPError, ValueError) as e:
+            logger.exception(e)
+            pd = " ".join(args[1:])
+            repl.ui_messages.post(f"[red]Failed to switch backend: {pd}{e}[/red]")
+            repl.backend = old_backend[0]
+            return
+        logger.debug("reloading profiles")
+        repl.prompt_gen.reload_profiles()
+        repl.base_system_prompt = repl.prompt_gen.generate_prompt(repl.current_role)
+        repl.system_prompt = repl._build_system_prompt()
+        repl.messages = [{"role": "system", "content": repl.system_prompt}] + repl.messages[1:]
+    # save conf
+    save_config(repl)
+    repl.ui_messages.post(f"[yellow]Backend switched to: {repl.backend}[/yellow]")
+    repl._draw_statusbar(force=True)
 
 
 def task_command(repl, *args, **kwargs):
@@ -653,7 +705,6 @@ def task_command(repl, *args, **kwargs):
             repl.ui_messages.post(f"  - {idx}: {task['task'][:60]}")
 
 
-
 def config_command(repl, *args, **kwargs):
     cfg = get_config_representation(repl)
     if "save" in args:
@@ -677,6 +728,7 @@ def config_command(repl, *args, **kwargs):
         repl.ui_messages.post("[yellow]Config:[/yellow]")
         yaml_str = yaml.dump(repl.config).replace("[", r"\[").replace("]", r"\]")
         repl.ui_messages.post(Markdown(f"```yaml\n{yaml_str}\n```"))
+
 
 def get_config_representation(repl):
     repl_representation = {
@@ -718,6 +770,8 @@ def get_config_representation(repl):
     cfg = repl.config or {}
     cfg.update(repl_representation)
     return cfg
+
+
 def save_config(repl, *args, **kwargs):
 
     if args:
@@ -728,6 +782,7 @@ def save_config(repl, *args, **kwargs):
     repl_representation = get_config_representation(repl)
     with open(conf_path, "w") as f:
         yaml.dump(repl_representation, f)
+
 
 def load_config(repl, *args, **kwargs) -> Optional[LLMBackend] :
     if args:
@@ -786,7 +841,6 @@ def load_config(repl, *args, **kwargs) -> Optional[LLMBackend] :
     return repl.api
 
 
-
 def history_command(repl, *args, **kwargs):
     console = repl.ui_console
     table = Table(title="Conversation History")
@@ -805,6 +859,7 @@ def history_command(repl, *args, **kwargs):
     if "save" in args:
         repl.save_conversation_history()
 
+
 def role_command(repl, *args, **kwargs):
     if len(args) > 0:
         with repl._state_lock:
@@ -820,7 +875,9 @@ def role_command(repl, *args, **kwargs):
         roles_str = " Available llm roles: \n" + "\n - ".join(roles)
         repl.ui_messages.post(f"{roles_str}")
 
+
 def model_command(repl, *args, **kwargs):
+    """<name> change model, no args, lists models in current backend"""
     console = repl.ui_console
     if len(args) < 1:
         model_str = "\n\t".join(repl.api.available_models)
@@ -833,10 +890,12 @@ def model_command(repl, *args, **kwargs):
 
     repl.ui_messages.post(f"[yellow]Model switched to: {repl.model}[/yellow]")
 
+
 def _make_fence(contents: str) -> str:
     fences = re.findall(r"`+", contents)
     longest = max((len(f) for f in fences), default=2)
     return "`" * max(3, longest + 1)
+
 
 def _read_file(fname: str) -> str:
     try:
@@ -847,22 +906,7 @@ def _read_file(fname: str) -> str:
     except Exception as e:
         return (f"[red]Failed to read file: {e}[/red]")
 
-def load_command(repl, *args, **kwargs):
-    fname = args[0].strip()
-    contents = _read_file(fname)
-    if not contents:
-        return f"Failed to read file {fname}"
 
-    fence = _make_fence(contents)
-    message = f"Contents of {fname}:\n{fence}\n{contents}\n{fence}\n"
-
-
-    # Fire it to the background queue instead of blocking
-    if not repl.agent_active:
-        repl._start_background_send(message)
-    else:
-        repl.pending_user_inputs.put(message)
-    return (message)
 def read_command(repl, *args, **kwargs):
     console = repl.ui_console
     if len(args) < 1:
@@ -876,13 +920,3 @@ def read_command(repl, *args, **kwargs):
     if contents:
         #repl.ui_messages.post(f"Contents of {fname}:\n{fence}\n{contents}\n{fence}")
         repl.ui_messages.post(contents) # raw output
-
-def shell_command(repl, *args, **kwargs):
-    # Join the args back into a single string so the user can use shell operators
-    command_str = " ".join(args)
-    repl.ui_messages.post(f"[dim]Executing: {command_str}[/dim]")
-
-    result = run_shell(command_str, cwd=Path.cwd(), executable=repl.config.get("executable", None))
-
-    repl.ui_messages.post(result)
-    return result
