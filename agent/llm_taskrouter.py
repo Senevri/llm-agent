@@ -22,6 +22,7 @@ class LazyInitBackend():
         self.api = None
         self.name = backend
         self.model = model
+        self.type = ""
 
     @property
     def endpoint(self):
@@ -42,6 +43,7 @@ class LazyInitBackend():
                     if model: break
                 self.model = model or None
             self.api.model = self.model or self.api.model
+        self.type = self.api.type
         return self.api._get_endpoint()
 
 class TaskRouter:
@@ -107,7 +109,7 @@ class TaskRouter:
         if not client or not isinstance(client, OpenAI):
             raise EndpointError(f"Could not get a valid client! {(task, client, kwargs)}")
         logger.info(f"Using backend '{backend.name}' with model '{model}' for task '{task}'")
-        if "reasoning_effort" in kwargs and backend.name == "aihorde":
+        if "reasoning_effort" in kwargs and backend.type == "aihorde":
             kwargs.pop("reasoning_effort", None)
 
         messages = kwargs.pop("messages", [])

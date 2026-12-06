@@ -984,12 +984,12 @@ class LLMRepl:
             while self.agent_active:
                 #Feels wasteful to not return something
                 result = self._run_send_message()
-                if result and result.startswith("API error"): break
+                if result and result.startswith("API Error"): break
         else:
             while self.agent_active:
                 #Feels wasteful to not return something
                 result = self._run_send_message()
-                if result and result.startswith("API error"): break
+                if result and result.startswith("API Error"): break
 
 
 

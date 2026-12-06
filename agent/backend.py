@@ -132,13 +132,14 @@ class LLMBackend:
         /backend ollama model=qwen2:7b        -> switch("ollama", model="qwen2:7b")
         /backend llamacpp port=1234 base_url=x -> switch("llamacpp", port="1234", base_url="x")
         """
-        f = backend
+        self.name = backend
         self._last_overrides = dict(overrides)
 
         cfg = self._resolve_config(backend, overrides)
         self.endpoint = build_endpoint(cfg)
 
         # sync LLMBackend's view
+        self.type = cfg.type
         self.port = self.endpoint.port
         self.base_url = self.endpoint.base_url
         self.model = self.endpoint.model or self.model

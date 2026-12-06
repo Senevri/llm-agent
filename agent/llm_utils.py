@@ -118,8 +118,7 @@ def normalize_messages( messages, provider):
             msg = dict(message)
         except (TypeError, ValueError) as err:
             raise ValueError(
-                    "Malformed message at index %d: type=%s value=%r",
-                    i, type(message).__name__, message
+                    f"Malformed message at index {i}: type={type(message).__name__} value={message}"
                     )
             # normalized.append({"role": "system", "content": f"ERROR: {str(message)}", "error": "ValueError"})
             # continue # NOTE! THis might be super very unsafe
