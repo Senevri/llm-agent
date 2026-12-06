@@ -27,7 +27,7 @@ from tools import AGENT_DIR, TOOLS_DIR, WORKSPACE_DIR
 
 # TODO: Migrate from hand-written jinja
 from tools.jinja_tool_creator import create_jinja_tool as create_tool, create_jinja_tool_definition
-jinja_def = create_jinja_tool_definition(create_tool)
+
 
 try:
     from tools.internet_tools import INTERNET_TOOL_MAP, INTERNET_TOOL_DEFINITION_MAP
@@ -533,44 +533,8 @@ if platform.system() == "Linux":
 
 
 # Tool definitions for the LLM
-tools = [
-    {
-        "name": "now",
-        "description": "Get the current date and time in ISO 8601 format.",
-        "parameters": {
-            "type": "object",
-            "properties": {},
-            "required": []
-        }
+tools = []
 
-    },
-    {
-        "name": "install_deb_package",
-        "description": (
-            "Install a Debian/Ubuntu package into ~/.local WITHOUT root, by downloading the "
-            ".deb and extracting it (dpkg -x). Binaries go to ~/.local/bin (on PATH). "
-            "Does NOT run maintainer scripts and does NOT put shared libraries on the "
-            "linker path. Use this when a package is available in apt sources but the "
-            "system apt is locked (non-root, read-only /). For Python packages use "
-            "`pip install --user` instead."
-        ),
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "package": {"type": "string", "description": "Debian package name, e.g. 'jq' or 'libimage-exiftool-perl'."},
-                "with_deps": {"type": "boolean", "description": "Also fetch direct runtime dependencies (not already installed). Default true."}
-            },
-            "required": ["package"]
-        }
-
-    }
-]
-
-if platform.system()  in ["Windows", "Android"]:
-    for i, item in enumerate(tools):
-        if item["name"] == "install_deb_package":
-            tools.pop(i)
-            break
 
 tool_schemas = [_schema_boilerplate(schema) for schema in tools]
 
@@ -600,6 +564,22 @@ def build_tool_definitions(*sources):
             logger.error(f"Error building tool definitions. {src=}, {tools=}, {error=}")
     return tools
 
+jinja_auto = [
+    create_jinja_tool_definition(t)
+    for t in [
+        create_tool,
+        read_file,
+        python_repl,
+        run_bash,
+        read_file_lines
+    ]
+]
+
+if not platform.system() == "Windows":
+    jinja_auto.append(
+        create_jinja_tool_definition(install_deb_package)
+    )
+
 TOOL_DEFINITIONS = build_tool_definitions(
     tool_schemas,
     INTERNET_TOOL_DEFINITION_MAP.values(),
@@ -608,12 +588,9 @@ TOOL_DEFINITIONS = build_tool_definitions(
     CLOUD_IMAGE_GEN_TOOL_DEFINITION,
     EDIT_TOOL_DEFINITIONS,
     CHDIR_TOOL_DEFINITIONS.values(),
-    jinja_def,
     create_jinja_tool_definition(replace_lines_in_file, "replace_lines"),
-    create_jinja_tool_definition(read_file),
-    create_jinja_tool_definition(python_repl),
-    create_jinja_tool_definition(run_bash),
-    create_jinja_tool_definition(read_file_lines),
+    create_jinja_tool_definition(tool_now, "now"),
+    jinja_auto
 )
 
 
