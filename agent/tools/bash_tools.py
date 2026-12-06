@@ -60,7 +60,21 @@ def find_shell():
         None,
     )
 
-def run_shell(command: str, executable=None, cwd=Path.cwd()) -> str:
+def run_shell(command: str, executable: str | None = None, cwd: Path = Path.cwd()) -> str:
+    """Execute a shell command using the best available shell.
+
+    Perform the action by beginning with this function. If you are having trouble, iterate
+    through various options until you are satisfied. Before running long-running or blocking
+    commands, notify the user what you are doing. If the output is truncated, summarize results
+    and continue.
+
+    Args:
+        command: The command to execute.
+        executable: Optional shell executable path. Auto-detected if not provided.
+        cwd: Working directory for command execution. Defaults to current directory.
+
+        Command output with exit code.
+    """
     executable = executable or find_shell()
 
     if not executable:
