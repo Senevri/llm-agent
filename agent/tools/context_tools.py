@@ -178,20 +178,45 @@ def _tail_memory(n: int) -> str:
         logger.error(f"Error tailing memory: {e}")
         return f"Error tailing memory: {e}"
 
-def update_memory(content: str, mode: str = "append") -> str:
-    """Update the agent's memory.md file. Use 'append' to add new information, 'prepend' for high priority, or 'replace' to rewrite."""
-    return _update_context_file("memory", content, "append")
+def update_memory(content: str, mode: Literal["append", "prepend", "replace"] = "append") -> str:
+    """Update the agent's memory.md file. Use this for long-term knowledge and context.
 
-def update_plan(content: str, mode: str = "append") -> str:
-    """Update the agent's plan.md file. Use 'append' to add new steps, 'prepend' for high priority, or 'replace' to rewrite."""
+    Args:
+        content (str): The content to write/append.
+        mode (str): How to update the file: 'append' (default), 'prepend', or 'replace'.
+
+    Returns:
+        str: Success confirmation message.
+    """
+    return _update_context_file("memory", content, mode)
+
+def update_plan(content: str, mode: Literal["append", "prepend", "replace"] = "append") -> str:
+    """Update the agent's plan.md file. Use this for the current high-level execution strategy.
+
+    Args:
+        content (str): The content to write/append.
+        mode (str): How to update the file: 'append' (default), 'prepend', or 'replace'.
+
+    Returns:
+        str: Success confirmation message.
+    """
     return _update_context_file("plan", content, mode)
 
-def update_todo(content: str, mode: str = "append") -> str:
-    """Update the agent's todo.md file. Use 'append' to add new tasks, 'prepend' for high priority, or 'replace' to rewrite."""
+def update_todo(content: str, mode: Literal["append", "prepend", "replace"] = "append") -> str:
+    """Update the agent's todo.md file. Use this for tracking specific tasks.
+
+    Args:
+        content (str): The content to write/append.
+        mode (str): How to update the file: 'append' (default), 'prepend', or 'replace'.
+
+    Returns:
+        str: Success confirmation message.
+    """
     return _update_context_file("todo", content, mode)
 
 def tail_memory(n: int) -> str:
     return _tail_memory(n)
+
 
 # --- Tool Mapping ---
 CONTEXT_TOOL_MAP = {
