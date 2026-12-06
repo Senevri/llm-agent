@@ -328,6 +328,7 @@ class ToolRegistry:
 
     def execute(self, tool_name: str, **kwargs) -> str:
         """Execute a tool by name with provided arguments."""
+        logger.info("Tool execute: %s, kwargs=%r", tool_name, kwargs)
         tool = self.get_tool(tool_name)
         if not tool:
             return f"Error: Tool '{tool_name}' not found in registry."
