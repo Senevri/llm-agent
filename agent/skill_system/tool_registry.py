@@ -8,7 +8,7 @@ from pprint import pformat
 
 try:
     from custom_logger import setup_logging
-    logger = setup_logging("ToolRegistry")
+    logger = setup_logging("ToolRegistry", level="WARNING")
 except ImportError:
     import logging
     logger = logging.getLogger("ToolRegistry")
@@ -174,12 +174,13 @@ class ToolPolicyError(Exception):
 
 
 class ToolCallResult(dict):
-    def __init__(self, *, tool_call_id, name, content, max_length=4000):
+    def __init__(self, *, tool_call_id, name, content, result=None, max_length=4000):
         super().__init__(
             role="tool",
             tool_call_id=tool_call_id,
             name=name,
             content=content,
+            result=result
         )
         self.max_length = max_length
 
@@ -221,6 +222,10 @@ class ToolCallResult(dict):
     @property
     def content(self):
         return self["content"]
+
+    @property
+    def result(self):
+        return self["result"]
 
 
 class PathAccessError(Exception):
@@ -396,24 +401,6 @@ class ToolRegistry:
                 if path:
                     path = resolve_allowed_path(path, self._allowed_paths)
                     kwargs[k] = str(path)
-        # if tool_name.startswith("run_"):
-        #     props = properties.get("command")
-        #     if props:
-        #         if isinstance(props, dict):
-        #             logger.debug(props)
-        #             return kwargs
-
-        #         for c in props.split(" "):
-        #             if c.lower() in ["rm", "mv", "ls", "cat", "cp", "move", "delete", "rmdir"]:
-        #                 paths = props[props.index(c)]
-        #                 for path in paths:
-        #                     try:
-        #                         p = Path(path).resolve()
-        #                         if p:= resolve_allowed_path(str(p), self._allowed_paths):
-        #                             return kwargs
-        #                     except ValueError:
-        #                         continue
-
         return kwargs
 
     def _get_required_params(self, parameters: Dict[str, Any]) -> List[str]:

@@ -13,7 +13,7 @@ from llm_utils import normalize_messages, robust_json_extract, _role
 
 DEFAULT_PROFILE_PATH=Path(".llm_user_profile.json")
 DEFAULT_PROFILE_GIST=Path("llm_user_profile_gist.json")
-logger = setup_logging("UserProfileManager")
+logger = setup_logging("UserProfileManager", colors=True)
 logger.setLevel(logging.WARNING)
 
 
@@ -199,9 +199,10 @@ class UserProfileManager:
 
     def get_profile_string(self) -> str:
         with self._lock:
-            if not self._profile_data:
+            _data =  self._gist_data or self._profile_data
+            if not _data:
                 return "No user profile available."
-            return render_profile(self._profile_data)
+            return render_profile(_data)
 
     def update_profile(self, updates: Dict[str, Any]) -> None:
         with self._lock:
