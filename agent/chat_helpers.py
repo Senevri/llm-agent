@@ -29,6 +29,7 @@ from rich import box
 from rich.panel import Panel
 
 logger = setup_logging("ChatHelpers", level="INFO")
+response_logger = setup_logging("Responses", level="WARNING")
 
 def find_nuls(value, path="request"):
     """Debug probe: report NUL bytes hiding in the outbound request."""
@@ -80,7 +81,7 @@ def request_chat_completion(
         )
     # fails if no client, ofc.
     # TODO: taskrouter with "chat"
-    return state.client.chat.completions.create(
+    response = state.client.chat.completions.create(
         model=state.model,
         temperature=temperature,
         reasoning_effort=reasoning_effort,
@@ -89,6 +90,14 @@ def request_chat_completion(
         tools=tools,
         tool_choice=tool_choice
     )
+    choice = response.choices[0]
+    response_logger.debug("Using %s with %s", state.backend, state.model)
+    response_logger.debug("Finish reason: %s", choice.finish_reason)
+    response_logger.debug("Tool calls: %r", choice.message.tool_calls)
+    response_logger.debug("Usage: %r", response.usage)
+
+    return response 
+
 
 
 TOOL_TIMEOUT = int(os.getenv("AGENT_TOOL_TIMEOUT", "60"))
@@ -131,8 +140,10 @@ class ToolRunner:
             f"[bold blue][*] Model requested {len(tool_calls)} tool call(s).[/bold blue]")
 
         for tc in tool_calls:
+            result = None
             name = getattr(tc.function, "name", "")
             args = {"state":"not loaded"}
+            content = "Error: No content"
             try:
                 logger.debug(
                     "Tool arguments: name=%s length=%d raw=%r",

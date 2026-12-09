@@ -6,6 +6,8 @@ import shutil
 import tempfile
 from datetime import datetime, timezone
 
+from typing import Literal
+
 logger = logging.getLogger("ContextTools")
 
 # --- Configuration ---

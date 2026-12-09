@@ -575,7 +575,7 @@ jinja_auto = [
     ]
 ]
 
-if not platform.system() == "Windows":
+if platform.system() == "Linux":
     jinja_auto.append(
         create_jinja_tool_definition(install_deb_package)
     )
