@@ -33,7 +33,7 @@ if not Path("/workspace").exists():
 else:
     LOG_DIR = os.getenv("LOG_DIR", "/workspace/logs/")
 
-logger = setup_logging("Backend", level="INFO", log_dir=Path(LOG_DIR))
+logger = setup_logging("Backend", level="INFO", log_dir=Path(LOG_DIR), colors=True)
 
 
 def find_yaml_path(config_file):

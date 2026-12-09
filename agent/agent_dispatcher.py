@@ -110,6 +110,7 @@ class TinyAgentDispatcher(AgentDispatcher):
             model: Optional[str] = None,
             port: Optional[int] = None,
         ) -> Tuple[str, Dict[str, Any]]:
+
         if self.prompt_gen is None:
             raise RuntimeError("prompt_gen is required")
 
@@ -169,12 +170,6 @@ class TinyAgentDispatcher(AgentDispatcher):
         for session in list(self.active_jobs.keys()):
             tmux_tools.tmux_kill(session)
             del self.active_jobs[session]
-
-
-
-
-
-
 
 
 class OldAgentDispatcher:

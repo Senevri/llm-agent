@@ -107,12 +107,13 @@ def find_bash():
             return candidate
     return ""
 
-def run_bash(command: str, executable=EXECUTABLE, cwd:str=str(Path.cwd())) -> str:
+def run_bash(command: str, executable=EXECUTABLE, cwd:str=str(Path.cwd()), timeout=TOOL_TIMEOUT) -> str:
+    "runs a bash command; falls back to host shell if bash not available"
     if executable:
-        return _run_bash(command, cwd=cwd, executable=executable)
-    return run_command(command, cwd=cwd)  # Existing CMD fallback
+        return _run_bash(command, cwd=cwd, executable=executable, timeout=timeout)
+    return run_command(command, cwd=cwd, timeout=timeout)  # Existing CMD fallback
 
-def _run_bash(command: str, cwd: Union[str, Path] = Path.cwd(), executable=None) -> str:
+def _run_bash(command: str, cwd: Union[str, Path] = Path.cwd(), executable=None, timeout=TOOL_TIMEOUT) -> str:
     """Execute a bash command inside the container environment."""
     logger.info(f"Executing bash: {command}")
     bash = find_bash() or executable
@@ -124,7 +125,7 @@ def _run_bash(command: str, cwd: Union[str, Path] = Path.cwd(), executable=None)
     # subprocess will handle all OS-specific escaping and quoting for you.
     args: List[str] = [bash, "-c", command]
 
-    return run_command(args, cwd=cwd)
+    return run_command(args, cwd=cwd, timeout=timeout)
 
 
 # Regex to detect shell metacharacters that require a shell to interpret
@@ -152,7 +153,8 @@ def _format_subprocess_result(result: subprocess.CompletedProcess) -> str:
 def run_command(
         command: Union[str, List[str]],
         cwd: Union[str, Path] = Path.cwd(),
-        executable=None) -> str:
+        executable=None,
+        timeout=TOOL_TIMEOUT) -> str:
     try:
         if isinstance(command, str):
             command = command.strip()
@@ -186,7 +188,7 @@ def run_command(
             shell=False,  # CRITICAL: Keep this False for list execution
             capture_output=True,
             text=False,
-            timeout=TOOL_TIMEOUT,
+            timeout=timeout,
             cwd=str(cwd)
         )
 

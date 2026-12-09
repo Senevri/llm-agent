@@ -13,6 +13,8 @@ except ImportError:
     import logging
     logger = logging.getLogger("ToolRegistry")
 
+from llm_utils import SKILLS_ROOT
+
 
 _TRUTHY = {"true", "1", "yes", "on", "y", "t"}
 _FALSY = {"false", "0", "no", "off", "n", "f", "none", "null", ""}
@@ -264,14 +266,17 @@ class ToolRegistry:
         self._disabled_tools = set(t for t in os.getenv("DISABLED_TOOLS", "").split(",") if t)
         self._banned_tools = set(t for t in os.getenv("BANNED_TOOLS", "").split(",") if t)
         self._allowed_paths = [Path(p) for p in os.getenv("ALLOWED_PATHS", "").split(",") if p]
-        self._allowed_paths.append(Path.cwd())
+        if Path.cwd() not in self._allowed_paths:
+            self._allowed_paths.append(Path.cwd())
+        if SKILLS_ROOT not in self._allowed_paths:
+            self._allowed_paths.append(Path(SKILLS_ROOT))
         self._tool_call_counts = {}
 
     def get_allowed_paths(self) -> str:
         return "\n".join(str(p) for p in self._allowed_paths)
 
-    def allow_path(self, path: Path):
-        self._allowed_paths.append(path)
+    def allow_path(self, path: Path | str):
+        self._allowed_paths.append(Path(path))
 
     def register(self, name: str, description: str, func: Callable, parameters: Dict[str, Any]):
         """Register a new tool."""

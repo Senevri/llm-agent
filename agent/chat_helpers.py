@@ -96,7 +96,7 @@ def request_chat_completion(
     response_logger.debug("Tool calls: %r", choice.message.tool_calls)
     response_logger.debug("Usage: %r", response.usage)
 
-    return response 
+    return response
 
 
 
@@ -141,9 +141,9 @@ class ToolRunner:
 
         for tc in tool_calls:
             result = None
+            content = ""
             name = getattr(tc.function, "name", "")
-            args = {"state":"not loaded"}
-            content = "Error: No content"
+            args = {"state":"function args not loaded"}
             try:
                 logger.debug(
                     "Tool arguments: name=%s length=%d raw=%r",

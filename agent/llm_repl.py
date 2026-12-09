@@ -35,6 +35,7 @@ from slashcommands import load_commands, tools_command, load_config, save_config
 from user_profile_manager import UserProfileManager, ContextSnapshot
 from compress import Compressor
 from job_manager import JobManager # Todo: useful but fix!
+from md_profile_parser import LooseMarkdownParser
 
 from uimessage import UIMessageQueue
 #from requests.exceptions import HTTPError
@@ -1067,6 +1068,9 @@ class LLMRepl:
             logger.warning("No profileworker!")
             return
         user_input = "\n".join(self.worker.profile_update)
+        # Let's not enqueue an empty update
+        if not user_input.strip():
+            return
         with self._state_lock:
             history = list(self.messages)
 
@@ -1395,7 +1399,9 @@ class LLMRepl:
                             except queue.Empty:
                                 pass
 
-                        if not user_input or user_input in ("", "None"): # Weird bug
+                        if not user_input or user_input in ("", "None"): # Weird bug, maybe fixed
+                            if user_input in ("None"):
+                                logger.debug("It happened!")
                             self.status="run"
                             user_input = await self.get_user_prompt(prompt_session)
                             # logger.warning(user_input)
@@ -1427,6 +1433,8 @@ class LLMRepl:
                                 console.print(result)
                             user_input = ""
                             continue
+
+
                         # Pass to LLM
                         #
 
@@ -1543,9 +1551,12 @@ class LLMRepl:
             # DEBUG: See what the LLM actually returned
             # logger.debug(f"LLM raw profile response: {content}...")
 
+            # CHANGE HERE: to Markdwon.
+
             updated_json = None
             if content:
-                updated_json = robust_json_extract(content)
+                #updated_json = robust_json_extract(content)
+                updated_json = LooseMarkdownParser().parse(content)
             else:
                 raise ValueError("No Content")
 
@@ -1665,7 +1676,7 @@ def create_tool_registry(repl: LLMRepl) -> ToolRegistry:
         if tool_call is None:
             return f"ID {tool_call_id} not found in jobs: {list(repl._jobs.keys())}"
 
-        result = tool_call.stop()
+        result = tool_call.result.stop()
         return f"Final result: {str(result)}"
 
 

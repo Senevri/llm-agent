@@ -14,34 +14,14 @@ SCRIPT_DIR = Path(__file__).parent.parent.resolve()
 
 from skill_system.tool_registry import registry as tool_registry
 from skill_system.skills_manager import SkillsManager
+from llm_utils import SKILLS_ROOT
 
 # Configuration
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 logger = logging.getLogger("SkillSystem")
 
-def get_skills_root():
-    """Determine the root directory for skills."""
-    # Check environment variable first
-    potential_paths = [
 
-        os.getenv("SKILLS_ROOT"),
-        SCRIPT_DIR.parent / "data" / ".skills" ,
-        Path("/workspace/.skills")
-    ]
-
-    for path in potential_paths:
-        if path and Path(path).exists():
-
-            path = Path(path)
-            break
-    else:
-        path = Path.cwd() / ".skills"
-    logger.info(f"Using skills root: {path}")
-    path.mkdir(parents=True, exist_ok=True)
-    return str(path)
-
-SKILLS_ROOT = get_skills_root()
 
 # assert SKILLS_ROOT
 # print(f"Using skills root: {SKILLS_ROOT}")

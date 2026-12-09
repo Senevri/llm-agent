@@ -20,7 +20,7 @@ from llm_utils import _role, Message, _relative_paths_helper
 from backend import DRIVERS, LLMBackend
 from custom_logger import setup_logging
 
-logger = setup_logging("SlashCommands")
+logger = setup_logging(colors=True)
 
 
 from dotenv import load_dotenv
@@ -887,6 +887,7 @@ def model_command(repl, *args, **kwargs):
     repl.model = repl.api.model or args[0].strip()
     repl.api.endpoint.model = repl.model
     repl.api.update_context_limit(repl.api.endpoint._discover_ctx())
+    repl.agent_active=False
 
     repl.ui_messages.post(f"[yellow]Model switched to: {repl.model}[/yellow]")
 

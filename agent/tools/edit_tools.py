@@ -409,7 +409,7 @@ def _check_ast(node: ast.AST) -> None:
 # Tool registry (for the agentic dispatcher)
 # ---------------------------------------------------------------------------
 
-TOOL_REGISTRY: dict = {}
+OPEN_BUFFERS: dict = {}
 
 TOOL_SCHEMAS = {
     "load_file": {
@@ -430,7 +430,7 @@ TOOL_SCHEMAS = {
         ),
         "parameters": {
             "path": {"type": "string", "description": "Path where the new file will be saved."},
-            "content": {"type": ["string", "null"], "description": "Optional initial content for the new file. If omitted, starts empty."}
+            #"content": {"type": ["string", "null"], "description": "Optional initial content for the new file. If omitted, starts empty."}
         },
     },
     "read_all_lines": {
@@ -554,24 +554,24 @@ def tool_implementations() -> dict:
 
     def _load_file(path: str) -> str:
         mem = InMemoryFile.load(path)
-        TOOL_REGISTRY["_current"] = mem
+        OPEN_BUFFERS["_current"] = mem
         return f"[edit_tools] Loaded {mem.path} ({mem.line_count()} lines)"
 
     def _create_file(path: str, content: str | None = None) -> str:
         mem = InMemoryFile.create(path)
-        TOOL_REGISTRY["_current"] = mem
+        OPEN_BUFFERS["_current"] = mem
         if content:
             mem.append(content)
         return f"[edit_tools] Created empty file at {path}"
 
     def _read_all_lines() -> str:
-        mem = TOOL_REGISTRY.get("_current")
+        mem = OPEN_BUFFERS.get("_current")
         if not mem:
             return "[edit_tools] No file loaded. Use `load_file` or `create_file` first."
         return mem.read_all() or "[edit_tools] File is empty."
 
     def _read_line_range(start: int, end: int | None = None) -> str:
-        mem = TOOL_REGISTRY.get("_current")
+        mem = OPEN_BUFFERS.get("_current")
         if not mem:
             return "[edit_tools] No file loaded."
         lines = mem.read_lines(start, end)
@@ -584,13 +584,13 @@ def tool_implementations() -> dict:
     }
 
     def _read_around_pattern(pattern: str, context_lines: int = 5) -> str:
-        mem = TOOL_REGISTRY.get("_current")
+        mem = OPEN_BUFFERS.get("_current")
         if not mem:
             return "[edit_tools] No file loaded."
         return mem.read_segment_description(pattern, context_lines)
 
     def _replace_lines(start: int, end: int | None, replacement: str) -> str:
-        mem = TOOL_REGISTRY.get("_current")
+        mem = OPEN_BUFFERS.get("_current")
         if not mem:
             return "[edit_tools] No file loaded."
         op = mem.replace_lines(start, end, replacement)
@@ -601,14 +601,14 @@ def tool_implementations() -> dict:
     }
 
     def _insert_after_line(after_line: int, text: str) -> str:
-        mem = TOOL_REGISTRY.get("_current")
+        mem = OPEN_BUFFERS.get("_current")
         if not mem:
             return "[edit_tools] No file loaded."
         op = mem.insert_after(after_line, text)
         return f"[edit_tools] {op.summary()}"
 
     def _delete_lines(start: int, end: int | None = None) -> str:
-        mem = TOOL_REGISTRY.get("_current")
+        mem = OPEN_BUFFERS.get("_current")
         if not mem:
             return "[edit_tools] No file loaded."
         op = mem.delete_lines(start, end)
@@ -619,14 +619,14 @@ def tool_implementations() -> dict:
     }
 
     def _append_text(text: str) -> str:
-        mem = TOOL_REGISTRY.get("_current")
+        mem = OPEN_BUFFERS.get("_current")
         if not mem:
             return "[edit_tools] No file loaded."
         op = mem.append(text)
         return f"[edit_tools] {op.summary()}"
 
     def _save_file(path: str | None = None) -> str:
-        mem = TOOL_REGISTRY.get("_current")
+        mem = OPEN_BUFFERS.get("_current")
         if not mem:
             return "[edit_tools] No file loaded."
         if path is None or path == "":
@@ -634,19 +634,19 @@ def tool_implementations() -> dict:
         return mem.save(path)
 
     def _diff_file() -> str:
-        mem = TOOL_REGISTRY.get("_current")
+        mem = OPEN_BUFFERS.get("_current")
         if not mem:
             return "[edit_tools] No file loaded."
         return f"[Diff]\n{mem.diff()}"
 
     def _discard_edits() -> str:
-        mem = TOOL_REGISTRY.get("_current")
+        mem = OPEN_BUFFERS.get("_current")
         if not mem:
             return "[edit_tools] No file loaded."
         return mem.discard()
 
     def _line_count() -> int:
-        mem = TOOL_REGISTRY.get("_current")
+        mem = OPEN_BUFFERS.get("_current")
         if not mem:
             return 0
         return mem.line_count()
