@@ -1,10 +1,10 @@
-from api_endpoint import BACKEND_MAP
+from api_endpoint import DRIVERS
 # URRRUGHS
 
 from llm_utils import discover_context_window
 
 model = "koboldcpp/LFM3-1.7B-Q8_0.gguf"
-_endpoint = BACKEND_MAP["aihorde"]()
+_endpoint = DRIVERS["aihorde"]()
 _endpoint.model = model
 
 print(discover_context_window(_endpoint.base_url, model=_endpoint.model, default=-1, backend="openai"))
