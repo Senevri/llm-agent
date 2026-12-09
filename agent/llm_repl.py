@@ -833,6 +833,22 @@ class LLMRepl:
                 "Assistant: %s",
                 pformat(assistant_msg)
             )
+            content = msg.content or ""
+            if not msg.tool_calls:
+                with self._state_lock:
+                    self.messages.append(assistant_msg)
+
+            if content:
+                self._draw_end_rule(True)
+                #self.ui_messages.post("\n") # newline, seems hacky
+                if self.config.get("show_reasoning", False) and dict(msg).get("reasoning_content"):
+                    self.ui_messages.post(
+                        Panel(
+                            Markdown(f"{dict(msg).get("reasoning_content")}"),
+                            title="Assistant(Reasoning)", padding=(0,1,0,0), style="dim"))
+                self.ui_messages.post(Panel(Markdown(content), title="Assistant", box=box.HORIZONTALS, padding=(0,1,0,0)))
+            else:
+                self.ui_messages.post("[bold red]Assistant: (No response)[/bold red]")
 
             if msg.tool_calls:
                 with self._state_lock:
@@ -876,9 +892,6 @@ class LLMRepl:
                 elapsed = time.time() - start_time
                 return
 
-            content = msg.content or ""
-            with self._state_lock:
-                self.messages.append({"role": "assistant", "content": content})
 
             # Calculate elapsed time
             elapsed = time.time() - start_time
@@ -901,19 +914,6 @@ class LLMRepl:
                     # Legacy: just "/tool" enables all
                     tools_command(self, "on")
 
-            if content:
-                self._draw_end_rule(True)
-                #self.ui_messages.post("\n") # newline, seems hacky
-                if self.config.get("show_reasoning", False) and dict(msg).get("reasoning_content"):
-                    self.ui_messages.post(
-                        Panel(
-                            Markdown(f"{dict(msg).get("reasoning_content")}"),
-                            title="Assistant(Reasoning)", padding=(0,1,0,0), style="dim"))
-                self.ui_messages.post(Panel(Markdown(content), title="Assistant", box=box.HORIZONTALS, padding=(0,1,0,0)))
-
-
-            else:
-                self.ui_messages.post("[bold red]Assistant: (No response)[/bold red]")
             with self._state_lock:
                 self.no_reply = False
 
