@@ -16,6 +16,14 @@ except Exception as e:
     else:
         load_dotenv(Path(__file__).parent / ".env")
 
+import logging
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpx2").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
+logging.getLogger("requests").setLevel(logging.WARNING)
+logging.getLogger("openai").setLevel(logging.WARNING)
+
+
 # Contract:
 #   get_<backend>_models() -> {"models": [<raw dicts>]} | {"error": "<msg str>"}
 #   list_<backend>_models() -> [<name/id strings>]      | ["Error: <msg>"]

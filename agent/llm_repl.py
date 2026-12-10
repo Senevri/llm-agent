@@ -42,6 +42,7 @@ from timeit import default_timer as timer
 logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("httpx2").setLevel(logging.WARNING)
 logging.getLogger("httpcore").setLevel(logging.WARNING)
+logging.getLogger("httpcore2").setLevel(logging.WARNING)
 logging.getLogger("requests").setLevel(logging.WARNING)
 logging.getLogger("openai").setLevel(logging.WARNING)
 # logging.getLogger("profileworker").setLevel(logging.WARNING)
@@ -299,8 +300,8 @@ class LLMRepl:
         self._profile_path = Path(profile_path)
         self.backend=None
         self.loop_task=None
-        self.condensed_prompt = None
         self.notools=False
+        self.condensed_prompt = None
         self.current_role = "repl"
         self.tasks = {}
         self.max_context_messages = MAX_CONTEXT_MESSAGES

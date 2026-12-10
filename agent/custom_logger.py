@@ -5,14 +5,6 @@ from typing import Optional, Union
 from logging import Handler
 import platform
 
-logging.getLogger("httpx").setLevel(logging.WARNING)
-logging.getLogger("httpx2").setLevel(logging.WARNING)
-logging.getLogger("httpcore").setLevel(logging.WARNING)
-logging.getLogger("requests").setLevel(logging.WARNING)
-logging.getLogger("openai").setLevel(logging.WARNING)
-
-
-
 LevelLike = Union[int, str]
 
 
@@ -156,6 +148,14 @@ factory = LoggerFactory()
 
 def setup_logging(name: str = "UnifiedAgent", prefix: str = "", level: str = "INFO", log_dir: Optional[Path] = None, colors: bool = False) -> LoggerWrap:
     return factory.get_logger(name=f"{prefix}{name}", level=level, log_dir=log_dir, colors=colors)
+
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpx2").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
+logging.getLogger("httpcore2").setLevel(logging.WARNING)
+logging.getLogger("requests").setLevel(logging.WARNING)
+logging.getLogger("openai").setLevel(logging.WARNING)
+
 
 if __name__ == "__main__":
     log = setup_logging("test", level="WARNING", log_dir=Path.cwd() / "logs", colors=True)

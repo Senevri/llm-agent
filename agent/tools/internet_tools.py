@@ -21,7 +21,10 @@ from tools.web_search import create_web_search_tool, search_internet_sync
 from mediawikiapi import MediaWikiAPI, WikipediaPage
 
 
-logger = logging.getLogger("InternetTools")
+from custom_logger import setup_logging
+
+logger = setup_logging()
+
 
 def search_internet(query: str, max_results: int = 5) -> str:
     """

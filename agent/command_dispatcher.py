@@ -2,8 +2,8 @@ import shlex
 from typing import Dict, Callable, Any
 import logging
 import os
-
-logger = logging.getLogger(__name__)
+from custom_logger import setup_logging
+logger = setup_logging()
 if os.getenv("DEBUG") == "true":
     logger.setLevel(logging.DEBUG)
 logger.setLevel(logging.ERROR)

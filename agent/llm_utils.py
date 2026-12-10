@@ -10,9 +10,9 @@ from collections import deque
 import logging
 from pathlib import Path
 
-logging.basicConfig(level=logging.WARNING, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
-logger = logging.getLogger(__name__)
+from custom_logger import setup_logging
 
+logger = setup_logging()
 
 
 SCRIPT_DIR = Path(__file__).parent.resolve()

@@ -17,8 +17,9 @@ from enum import StrEnum
 import platform
 
 from typing import Any, Dict, Optional, Tuple, Literal
+from custom_logger import setup_logging
 
-logger = logging.getLogger("AgentDispatcher")
+logger = setup_logging()
 
 # Env vars forwarded into the tmux session (an existing tmux server won't inherit ours).
 FORWARD_ENV = (

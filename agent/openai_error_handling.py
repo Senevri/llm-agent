@@ -2,7 +2,10 @@ import openai
 import logging
 import time
 
-logger = logging.getLogger(__name__)
+from custom_logger import setup_logging
+
+logger = setup_logging()
+
 from enum import Enum
 
 class Action(Enum):

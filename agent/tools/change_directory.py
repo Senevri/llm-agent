@@ -27,7 +27,10 @@ except ImportError:
     def resolve_allowed_path(path, roots):
         return Path(path).expanduser().resolve()
 
-logger = logging.getLogger("ChangeDirectory")
+from custom_logger import setup_logging
+
+logger = setup_logging()
+
 
 # Tracked at import so action='reset' can always find its way home.
 _ORIGINAL_CWD = Path.cwd().resolve()

@@ -18,8 +18,10 @@ from llm_utils import SKILLS_ROOT
 
 # Configuration
 
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
-logger = logging.getLogger("SkillSystem")
+from custom_logger import setup_logging
+
+logger = setup_logging()
+
 
 
 

@@ -5,8 +5,10 @@ import yaml
 from dataclasses import dataclass, field
 from pathlib import Path
 
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
-logger = logging.getLogger("SkillsManager")
+from custom_logger import setup_logging
+
+logger = setup_logging()
+
 
 @dataclass
 class SkillMetadata:
