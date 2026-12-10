@@ -5,6 +5,14 @@ from typing import Optional, Union
 from logging import Handler
 import platform
 
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpx2").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
+logging.getLogger("requests").setLevel(logging.WARNING)
+logging.getLogger("openai").setLevel(logging.WARNING)
+
+
+
 LevelLike = Union[int, str]
 
 
@@ -28,7 +36,7 @@ def _is_console(h: logging.Handler) -> bool:
 
 
 class SimpleColorFormatter(logging.Formatter):
-    format_str = '%(asctime)s - %(levelname)s - %(name)s - %(message)s'
+    format_str = '%(asctime)s | %(levelname)s | %(name)s | %(message)s'
     dark_grey = "\x1b[90;20m"
     grey = "\x1b[38;20m"
     green = "\x1b[32;20m"
@@ -68,9 +76,9 @@ class LoggerWrap:
         file_lvl = _to_level(file_level)
         # Logger passes the union; handlers do the real filtering.
         self._logger.setLevel(min(console_level, file_lvl))
-        default_fmt = logging.Formatter(self.FORMAT)
+        default_fmt = logging.Formatter(self.FORMAT, datefmt="%H:%M:%S")
         if colors:
-            fmt = SimpleColorFormatter(self.FORMAT)
+            fmt = SimpleColorFormatter(self.FORMAT, datefmt="%H:%M:%S")
         else:
             fmt = default_fmt
 

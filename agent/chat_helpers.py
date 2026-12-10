@@ -19,11 +19,20 @@ import time
 import threading
 from typing import Any, Callable, Dict, List, Optional
 
-from custom_logger import setup_logging
+from custom_logger import setup_logging, logging
 from llm_utils import normalize_messages, estimate_tokens, Message, normalize_to_openai_dict
 from compress import Compressor
 from skill_system.tool_registry import ToolCallResult
 from background_util import run_in_background, BackgroundProcess
+
+MAX_CONTEXT_MESSAGES = int(os.getenv("LLM_REPL_MAX_CONTEXT", "40"))
+
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpx2").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
+logging.getLogger("requests").setLevel(logging.WARNING)
+logging.getLogger("openai").setLevel(logging.WARNING)
+
 
 from rich import box
 from rich.panel import Panel

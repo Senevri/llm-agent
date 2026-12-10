@@ -27,6 +27,7 @@ class ProfileWorker(threading.Thread):
         self.api=None
         self.console=None
         self.dispatcher = None
+        self.profile_update = []
 
     def stop(self) -> None:
         self._stop_event.set()

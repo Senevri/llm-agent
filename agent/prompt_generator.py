@@ -5,8 +5,10 @@ import sys
 from pathlib import Path
 from typing import Dict, List, Optional, Union, Any
 
-import logging
-logger = logging.getLogger(__name__)
+from custom_logger import setup_logging
+
+logger = setup_logging(colors=True)
+
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 
@@ -115,7 +117,7 @@ class PromptGenerator:
         return prompt_parts
 
     def generate_prompt(self, role_name: str, profile: Optional[Dict[str, Any]] = None, **kwargs) -> str:
-        logger.debug("--------", role_name, "------")
+        logger.debug(f"--------{role_name}------")
         if profile:
             json.dumps(profile) # validate lite
             if role_name in profile.keys():

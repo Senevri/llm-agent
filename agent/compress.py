@@ -9,6 +9,7 @@ import secrets
 from pprint import pformat
 from llm_taskrouter import TaskRouter
 
+TRIM_PCT = 60.0
 
 logger = setup_logging("Compressor", colors=True, level="WARNING")
 
