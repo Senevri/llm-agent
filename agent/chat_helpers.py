@@ -91,7 +91,6 @@ def request_chat_completion(
         temperature=temperature,
         reasoning_effort=reasoning_effort,
         max_tokens=max_tokens,
-        messages=normalize_messages(messages, state.backend),
     )
     if state.notools or os.getenv("BITNET", "0") == "1":
         if tools:
@@ -107,6 +106,7 @@ def request_chat_completion(
         response = state.client.chat.completions.create(**kwargs)
     else:
         response = endpoint.completions(state.client, **kwargs)
+    
     response_logger.debug("Usage: %r", response.usage)
 
     return response
