@@ -14,6 +14,7 @@ _apply_profile_update, focused_agent.py) keep their contract.
 
 import json
 from json.decoder import JSONDecodeError
+from json_repair import repair_json
 import os
 import secrets
 import time
@@ -173,7 +174,11 @@ class ToolRunner:
                 try:
                     args = json.loads(tc.function.arguments or "{}")
                 except JSONDecodeError as ex:
-                    raise ValueError(f"Invalid arguments: {tc.function.arguments}")
+                    args = repair_json(tc.function.arguments or "", return_objects=True)
+                    if not isinstance(args, dict):
+                        raise ValueError(f"Unrepairable args: {(tc.function.arguments or '')[:120]!r}")
+                    logger.warning("Repaired truncated tool args for %s (tail=%r)",
+                        name, (tc.function.arguments or "")[-60:])
 
                 if not isinstance(args, dict):
                     raise ValueError("Tool arguments must be a JSON object.")
