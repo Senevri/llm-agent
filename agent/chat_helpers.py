@@ -102,7 +102,6 @@ def request_chat_completion(
     # fails if no client, ofc.
     # TODO: taskrouter with "chat"
 
-
     response = state.client.chat.completions.create(
         model=state.model,
         temperature=temperature,
