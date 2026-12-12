@@ -291,7 +291,7 @@ class LLMChat:
                         state.input_queue.put(Message("user", next_input).to_dict())
 
             # Warn in loop
-            if self.api.usage.context_pct >= 80.0 and not warning_sent:
+            if self.api.usage.context_pct >= 80.0 and not self.warning_sent:
                 # warn llm.
                 try:
                     warning = state.prompt_gen.generate_prompt(
