@@ -550,6 +550,10 @@ TOOL_SCHEMAS = {
 }
 
 
+def _update_backup(mem):
+    _path = Path(mem.path)
+    res = mem.save(str(_path.resolve().with_name(f".{path}.bak")))
+    logger.info(res)
 
 
 def tool_implementations() -> dict:
@@ -597,10 +601,7 @@ def tool_implementations() -> dict:
         if not mem:
             return "[edit_tools] No file loaded."
         op = mem.replace_lines(start, end, replacement)
-        path = Path(mem.path)
-        res = mem.save(path.with_name(f".{path}.bak"))
-        logger.info(res)
-
+        _update_backup(mem)
         return f"[edit_tools] {op.summary()}"
 
     _replace_lines.__tool_aliases__ = {
@@ -613,10 +614,7 @@ def tool_implementations() -> dict:
         if not mem:
             return "[edit_tools] No file loaded."
         op = mem.insert_after(after_line, text)
-        path = Path(mem.path)
-        res = mem.save(path.with_name(f".{path}.bak"))
-        logger.info(res)
-
+        _update_backup(mem)
         return f"[edit_tools] {op.summary()}"
 
     def _delete_lines(start: int, end: int | None = None) -> str:
@@ -624,10 +622,7 @@ def tool_implementations() -> dict:
         if not mem:
             return "[edit_tools] No file loaded."
         op = mem.delete_lines(start, end)
-        path = Path(mem.path)
-        res = mem.save(path.with_name(f".{path}.bak"))
-        logger.info(res)
-
+        _update_backup(mem)
         return f"[edit_tools] {op.summary()}"
 
     _delete_lines.__tool_aliases__ = {
@@ -640,10 +635,7 @@ def tool_implementations() -> dict:
         if not mem:
             return "[edit_tools] No file loaded."
         op = mem.append(text)
-        path = Path(mem.path)
-        res = mem.save(path.with_name(f".{path}.bak"))
-        logger.info(res)
-
+        _update_backup(mem)
         return f"[edit_tools] {op.summary()}"
 
     def _save_file(path: str | None = None) -> str:
@@ -652,7 +644,10 @@ def tool_implementations() -> dict:
             return "[edit_tools] No file loaded."
         if path is None or path == "":
             path = None  # let save() use the stored path
-        Path(mem.path).with_name(mem.path + ".bak").unlink(True)
+
+        _path = Path(mem.path).with_name(mem.path + ".bak")
+        if _path.is_file:
+            _path.unlink(True) # TRUE SHOULD HAVE HANDLED THIS
         return mem.save(path)
 
     def _diff_file() -> str:

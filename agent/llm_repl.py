@@ -1268,7 +1268,7 @@ class LLMRepl:
                     # tools = [], # No tools
                     # tool_choice="auto",
                     temperature=0.1,
-                    # reasoning_effort="none",# NOT HORDE COMPATIBLE
+                    reasoning_effort="none",# NOT HORDE COMPATIBLE Update: Maybe fixed?
                     max_tokens=4096
                 )
 

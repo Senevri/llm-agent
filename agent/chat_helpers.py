@@ -46,7 +46,7 @@ def find_nuls(value, path="request"):
     """Debug probe: report NUL bytes hiding in the outbound request."""
     if isinstance(value, str):
         if "\x00" in value:
-            print(f"NUL found in {path}: {value.index(chr(0))}")
+            logger.warning(f"NUL found in {path}: {value.index(chr(0))}")
     elif isinstance(value, dict):
         for key, item in value.items():
             find_nuls(item, f"{path}.{key}")

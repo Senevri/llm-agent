@@ -94,6 +94,8 @@ class PromptGenerator:
         return list(self._profiles.keys())
 
     def _get_prompt_parts(self, profile):
+        assert isinstance(profile, dict)
+
         snippets = profile.get("snippets", [])
         patches = self._get_platform_patches(self.platform)
         logger.debug("platform patches: %s, snippets: %s", patches, snippets)
@@ -125,7 +127,8 @@ class PromptGenerator:
         elif role_name not in self._profiles:
             raise ValueError(f"Unknown role: {role_name}")
         profile = profile or self._profiles[role_name]
-
+        if not isinstance(profile, dict):
+            logger.exception(f"PROMPTGEN FAIL {profile}")
         prompt_parts = self._get_prompt_parts(profile)
 
         prompt = "\n\n".join(prompt_parts).strip()

@@ -129,6 +129,14 @@ class LLMChat:
                 tools=state.tool_schemas or [],
                 tool_choice="auto")
 
+            # P1: record usage on EVERY completion (was tool-call-turn only).
+            # No streaming on the REPL path, so response.usage is always
+            # present; previously it was discarded whenever no tool fired.
+            self.api.usage.record(response.usage,
+                                  turn=len(self.messages),
+                                  messages=current_messages)
+            state.ui_messages.post(f"[dim]{self.api.usage.summary()}[/dim]")
+
             msg = response.choices[0].message
             assistant_msg = msg.model_dump(exclude_none=True)
             state.message_logger.info(
@@ -149,8 +157,6 @@ class LLMChat:
                 with self._state_lock:
                     self.messages.append(assistant_msg)
                 current_messages.append(assistant_msg)
-                self.api.usage.record(response.usage, turn=len(self.messages))
-                state.ui_messages.post(f"[dim]{self.api.usage.summary()}[/dim]")
 
                 tool_results = self._get_tool_results(msg.tool_calls)
 
@@ -290,7 +296,8 @@ class LLMChat:
                 # warn llm.
                 try:
                     warning = state.prompt_gen.generate_prompt(
-                        "warning", {
+                        "warning", # ROLE NAME
+                        "warning", { # PROMPT
                             "snippets": ["context_size_warning"]
                         },
                         context_pct=self.api.usage.context_pct,
@@ -303,7 +310,7 @@ class LLMChat:
                 state.ui_messages.post(f"[dim]warning - {self.api.usage.summary()}[dim]", kind="rule")
                 with state._state_lock:
                     self.messages.append({"role": "system", "content": warning})
-                warning_sent = True
+                self.warning_sent = True
 
             #Feels wasteful to not return something
             result = self._run_send_message(state, start_time=start_time)
@@ -369,5 +376,8 @@ class LLMChat:
 
     def trim_context(self, force=False):
         self.state._trim_context(force)
+        # P3: state.messages was just rebuilt; refresh tracker so
+        # context_pct / warnings act on post-trim reality, not stale numbers.
+        self.api.usage.refresh_estimate(self.messages)
         self.needs_trim = False
         self.warning_sent = False

@@ -220,12 +220,20 @@ class UsageTracker:
         if len(self.per_turn) > self.max_history:
             self.per_turn = self.per_turn[-self.max_history:]
 
-    def record(self, usage, turn: int | None = None) -> None:
-        if usage is None:
+    def record(self, usage, turn: int | None = None,
+               messages: list | None = None) -> None:
+        if usage is None and not messages:
             return
-        p = getattr(usage, "prompt_tokens", 0) or 0
-        c = getattr(usage, "completion_tokens", 0) or 0
-        if p == 0 and self.last_prompt_tokens:
+        p = getattr(usage, "prompt_tokens", 0) if usage is not None else 0
+        p = p or 0
+        c = getattr(usage, "completion_tokens", 0) if usage is not None else 0
+        c = c or 0
+        # P2: p==0 fallback prefers a FRESH estimate of the request we just
+        # sent over the stale last-known prompt size.
+        if p == 0 and messages:
+            p = estimate_tokens(messages)
+            self.prompt_estimated = True
+        elif p == 0 and self.last_prompt_tokens:
             p = self.last_prompt_tokens
             self.prompt_estimated = True
 
@@ -240,6 +248,12 @@ class UsageTracker:
         self._prune(now)
 
 
+
+    def refresh_estimate(self, messages: list) -> None:
+        """P3: re-point context accounting at the CURRENT message list
+        (e.g. after trim/compaction) without counting a phantom call."""
+        self.last_prompt_tokens = estimate_tokens(messages)
+        self.prompt_estimated = True
 
     # ---- context window (unchanged semantics) ----
     @property
