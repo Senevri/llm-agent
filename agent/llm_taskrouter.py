@@ -118,6 +118,7 @@ class TaskRouter:
 
         messages = kwargs.pop("messages", [])
         messages = normalize_messages(messages, backend.name)
+        # TODO: BATCH!
         return client.chat.completions.create(messages=messages, model=model, **kwargs)
 
 

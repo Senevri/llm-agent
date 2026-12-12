@@ -122,6 +122,7 @@ class Compressor:
 
 
     def truncate_tool_results(self, t_id, messages, max_tool_results, tool_logger):
+        """Truncate tool results in-place and return the message list."""
         # generate hash
         tool_results = messages.copy()
         result_length = estimate_tokens(tool_results)
@@ -133,8 +134,7 @@ class Compressor:
             pformat([t for t in tool_results])
             )
         if len(tool_results) <= 1:
-            logger.warning("Tool results too long, but only one result: %s", pformat(tool_results))
-            return tool_results
+            logger.warning("Tool results too long, but only one result: %s", tool_results)
         max_result_per_msg = _mtr // len(tool_results)
         # truncate tool results
         for i, result in enumerate(tool_results):
