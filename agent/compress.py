@@ -8,6 +8,7 @@ from prompt_generator import PromptGenerator, find_prompt_dir
 import secrets
 from pprint import pformat
 from llm_taskrouter import TaskRouter
+from openai import APIConnectionError, BadRequestError
 
 TRIM_PCT = 60.0
 
@@ -48,16 +49,20 @@ class Compressor:
             usage_pct, limit, len(messages)
         )
 
-        split = self._safe_split(
-            messages,
-            want_keep_count=max(self.max_context_messages - 1, 3),
-            budget=limit * 2 // 3,
-        )
+        if force: # STOP PLAYING AROUND
+            keep = messages[:2]
+            compress = messages[2:]
+        else:
+            split = self._safe_split(
+                messages,
+                want_keep_count=max(self.max_context_messages - 1, 3),
+                budget=limit * 2 // 3,
+            )
 
-        compress, keep = list(messages[:split]), list(messages[split:])
+            compress, keep = list(messages[:split]), list(messages[split:])
 
-        if not compress:
-            return TrimPlan(keep=keep, compress=[], reason="none")
+            if not compress:
+                return TrimPlan(keep=keep, compress=[], reason="none")
 
         return TrimPlan(
             keep=keep,
@@ -227,7 +232,8 @@ class Compressor:
                         if c:
                             content_list.append(c.strip())
                     except Exception as ex:
-                        logger.warning("Segment %d/%d failed, skipping: %s", i+1, len(compress_segments), ex)
+                        # logger.warning("Segment %d/%d failed, skipping: %s", i+1, len(compress_segments), ex)
+                        logger.exception("Segment %d/%d failed, skipping", i + 1, len(compress_segments))
                 if not content_list:
                     return None
                 # consolidation: one final pass over the chunk-compressions
@@ -235,11 +241,10 @@ class Compressor:
                                         max_compressed_tokens=total_budget)
 
         except Exception as ex:
-            max_tokens = min(16384, ((self.api.context_limit or 8192) // 3)+1)
+            max_tokens = min(16384, ((self.api.context_limit or 8192) // 2)+1)
 
             if _looks_like_context_overflow(ex):
                 logger.error("Trim summarizer failed: %s", ex)
-                return None
             try:
                 content = self.fast_llm_complete(all_sections, max_tokens=max_tokens)
                 return content.strip()
@@ -273,7 +278,7 @@ class Compressor:
         # ai_compress(): actually bound the response
         response = self.router.create(
             "compress",
-            messages=normalize_messages(task_message, self.api.backend),
+            messages=task_message,
             # max_tokens=max_tokens,
             )
         return response.choices[0].message.content
@@ -322,6 +327,30 @@ class Compressor:
         if msg.get("role") == "tool":
             return f"[TOOL RESULT: {msg.get('name', 'unknown')} (ID: {msg.get('tool_call_id')})]\n{msg.get('content')}"
         return f"{msg['role']}: {msg.get('content', '')}"
+
+    def compress_sections(self, sections):
+        try:
+            logger.debug((self.api.context_limit, len(sections)))
+
+            if estimate_tokens(sections[:-1]) > self.api.context_limit:
+                # compressor = Compressor(self.api, self.max_context_messages)
+                content = self.ai_compress(sections[1:-1], max_compressed_tokens=self.api.context_limit//2)
+
+                if content:
+                    sections = [sections[0], content, sections[-1]]
+                    logger.warning (f"condensed system prompt to {content}")
+
+        except APIConnectionError:
+            if self.api:
+                logger.warning(f"{self.api.name}: {self.api.base_url} is not reachable")
+            else:
+                logger.warning("API is not reachable")
+        except BadRequestError as e:
+            if "max_context_length" in  str(e):
+                logger.error("Could not compress; Compress model has too small a window.")
+        except Exception as ex:
+            logger.error(f"Fallback for exception: {ex}")
+        return sections
 
 def _looks_like_context_overflow(ex) -> bool:
     s = str(ex).lower()

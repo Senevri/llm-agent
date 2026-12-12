@@ -153,6 +153,11 @@ def normalize_messages( messages, provider):
             raise ValueError(errmsg)
             # normalized.append({"role": "system", "content": f"ERROR: {str(message)}", "error": "ValueError"})
             # continue # NOTE! THis might be super very unsafe
+
+        # FIXME: backend specific prompts ok, but responsibility where?
+        if provider=="aihorde":
+            messages[0]["content"] += "\nWhen writing files, write no more than 20 lines at a time, and save often"
+
         extra_keys = ["reasoning_content"] if provider not in ["mistral"] else []
         msg = _normalize_message_to_openai_dict(msg, extra_keys)
         assert msg
@@ -659,6 +664,128 @@ except ImportError:
     logger.warning("Failed to import jsonschema. Some features may not work.")
     def validate_llm_json(response: str, schema: dict):
         return True, None, []
+
+import json
+import re
+from pathlib import Path
+from typing import Optional, Tuple
+
+
+def salvage_text_arg(raw_args: str, key: str = "text") -> Optional[str]:
+    """
+    Best-effort recovery when `json.loads(raw_args)` fails due to truncation
+    inside a JSON string field like {"text": "..."}.
+    """
+    if not raw_args:
+        return None
+
+    # 1. Try normal JSON first
+    try:
+        data = json.loads(raw_args)
+        if isinstance(data, dict) and isinstance(data.get(key), str):
+            return data[key]
+    except json.JSONDecodeError:
+        pass
+
+    # 2. Locate `<key>": "`
+    pattern = rf'"{re.escape(key)}"\s*:\s*"'
+    match = re.search(pattern, raw_args)
+    if not match:
+        return None
+
+    buf = raw_args[match.end():]
+
+    # 3. Walk char-by-char so we stop cleanly before a dangling backslash
+    #    or unclosed Unicode escape at the truncation point.
+    out = []
+    i = 0
+    n = len(buf)
+    escapes = {
+        '"': '"',
+        "\\": "\\",
+        "/": "/",
+        "b": "\b",
+        "f": "\f",
+        "n": "\n",
+        "r": "\r",
+        "t": "\t",
+    }
+
+    while i < n:
+        ch = buf[i]
+        if ch == '"':
+            # Reached an unescaped closing quote
+            break
+        if ch != "\\":
+            out.append(ch)
+            i += 1
+            continue
+
+        # Backslash encountered: need at least one more char
+        if i + 1 >= n:
+            break
+
+        esc = buf[i + 1]
+        if esc in escapes:
+            out.append(escapes[esc])
+            i += 2
+        elif esc == "u":
+            # Need 4 hex digits (\uXXXX)
+            hex_digits = buf[i + 2 : i + 6]
+            if len(hex_digits) < 4:
+                break
+            try:
+                out.append(chr(int(hex_digits, 16)))
+                i += 6
+            except ValueError:
+                break
+        else:
+            out.append(esc)
+            i += 2
+
+    recovered = "".join(out)
+    return recovered if recovered else None
+
+
+def extract_append_blocks(text: str) -> list[Tuple[Optional[str], str]]:
+    """
+    Plain-text "blab and capture" extractor.
+    Syntax:
+        [[APPEND: notes/review.md]]
+        content here...
+        [[/APPEND]]
+    (If closing tag is missing due to 512-token truncation, captures to EOF.)
+    """
+    if not text:
+        return []
+
+    pattern = re.compile(
+        r"\[\[APPEND(?::\s*([^\]]+?))?\]\]\s*\n?(.*?)(?:\[\[/APPEND\]\]|\Z)",
+        re.DOTALL,
+    )
+    results = []
+    for m in pattern.finditer(text):
+        target = m.group(1).strip() if m.group(1) else None
+        body = m.group(2)
+        # Trim a single trailing newline before a closing tag if present
+        if body.endswith("\n"):
+            body = body[:-1]
+        if body:
+            results.append((target, body))
+    return results
+
+
+def append_to_file(path: Path, text: str, ensure_newline: bool = True) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as f:
+        if ensure_newline and path.exists() and path.stat().st_size > 0:
+            with path.open("rb") as rb:
+                rb.seek(-1, 2)
+                if rb.read(1) != b"\n":
+                    f.write("\n")
+        f.write(text)
+        if ensure_newline and not text.endswith("\n"):
+            f.write("\n")
 
 if __name__ == "__main__":
 

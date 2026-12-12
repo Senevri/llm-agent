@@ -294,6 +294,7 @@ class LLMRepl:
         global _active_repls
         self._state_lock = threading.RLock()
         self._jobs_lock = threading.RLock()
+        self._compressor = None
         self.message_logger = setup_logging("Messages", level="ERROR")
         self._jobs = {}
         self._shutdown_done = False
@@ -349,6 +350,16 @@ class LLMRepl:
     @api.setter
     def api(self, api):
         self.chat.api = api
+
+    @property
+    def compressor(self):
+        if not self._compressor:
+            self._compressor = Compressor(
+            self.taskrouter.get_task_backend("compress"),
+            self.max_context_messages
+            )
+
+        return self._compressor
 
 
     def _init(
@@ -614,7 +625,7 @@ class LLMRepl:
             )
 
         if self.api and self.client and sections:
-            self.chat.compress_sections(sections)
+            sections = self.compressor.compress_sections(sections)
         sections.append(f"workspace: {str(WORKSPACE_DIR)}")
         return "\n".join(sections)
 
@@ -626,7 +637,7 @@ class LLMRepl:
             snapshot = list(self.messages)
             anchor = len(snapshot)
 
-        compressor = Compressor(self.api, self.max_context_messages)
+        compressor = self.compressor
         plan = compressor.plan(snapshot, force=force)
         if plan.reason == "none" or not plan.compress:
             logger.debug("Trim: no action (%s)", plan.reason)
@@ -1210,6 +1221,9 @@ class LLMRepl:
                     _stop_log_listener()
 
     def _apply_profile_update(self, user_input: str, assistant_response: str="", prompt="") -> None:
+        if not (user_input or assistant_response):
+            logger.info("no new profile update")
+            return
         try:
             profile_data = self.profile_manager.profile_data
 
@@ -1243,7 +1257,7 @@ class LLMRepl:
                             messages=messages,
                             temperature=0.1,
                             # reasoning_effort="none", # NOT HORDE COMPATIBLE
-                            max_tokens=2000
+                            max_tokens=4096
                         )
                         break
                     except Exception as e:
@@ -1255,7 +1269,7 @@ class LLMRepl:
                     # tool_choice="auto",
                     temperature=0.1,
                     # reasoning_effort="none",# NOT HORDE COMPATIBLE
-                    max_tokens=2000
+                    max_tokens=4096
                 )
 
             content = response.choices[0].message.content
