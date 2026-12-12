@@ -197,7 +197,7 @@ def run_command(
             shell=False,  # CRITICAL: Keep this False for list execution
             capture_output=True,
             text=False,
-            timeout=timeout,
+            timeout=float(timeout),
             cwd=str(cwd)
         )
 
