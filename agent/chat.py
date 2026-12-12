@@ -161,10 +161,10 @@ class LLMChat:
                 tool_results = self._get_tool_results(msg.tool_calls)
 
                 if not tool_results or len(tool_results) != len(msg.tool_calls):
-                    raise RuntimeError(
-                        f"Tool result mismatch: {len(msg.tool_calls)} calls, "
-                        f"{len(tool_results)} results"
-                    )
+                    errmsg = f"Tool result mismatch: {len(msg.tool_calls)} calls, "
+                    if tool_results:
+                        errmsg += f"{len(tool_results)} results"
+                    raise RuntimeError(errmsg)
 
                 # Pick any ongoing results and store in jobs.
                 with state._jobs_lock:
@@ -238,10 +238,12 @@ class LLMChat:
                 #     logger.warning(f"Bad Request: {str(e)}")
                 raise APIError(e)
             if isinstance(e, BadRequestError):
-                if ("Invalid value for 'tool choice'" in str(e)):
+                if "Invalid value for 'tool choice'" in str(e):
                     logger.error(self.messages)
                 #     logger.warning(f"Bad Request: {str(e)}")
-                raise APIError(e)
+                    raise APIError(e)
+                if "does not fit max_context_length" in str(e):
+                    pass # pass to handle_api_error
 
             if isinstance(e, InternalServerError):
                 return f"API Error: {e}"
@@ -346,8 +348,9 @@ class LLMChat:
             except Exception:
                 pass
             return True
-        logger.exception(f"Fatal API error: {e}")
-        if "exceeds the available context size" in str(e):
+
+        if ("exceeds the available context size" in str(e)
+            or "does not fit max_context_length" in str(e)):
             try:
                 logger.debug(f"Messages: %d, %s", len(self.messages), [s for s in self.messages])
             except TypeError:
@@ -365,9 +368,10 @@ class LLMChat:
             self.trim_context(True)
             state._consolidate_profile()
 
-        with self._state_lock:
-            if self.messages and _role(self.messages[-1]) == "user":
-                self.messages.pop()
+        # Why would you do that?
+        # with self._state_lock:
+        #     if self.messages and _role(self.messages[-1]) == "user":
+        #         self.messages.pop() # WHY pop an user message?
         return False
 
     def _get_tool_results(self, tool_calls) -> Optional[List[ToolCallResult]]:

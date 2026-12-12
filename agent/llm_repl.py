@@ -819,6 +819,9 @@ class LLMRepl:
         self.ui_messages.post("[faded]Profile consolidated.[/faded]")
 
 
+    def ktcwf(self):
+        self.messages = self.compressor.ktcwf(self.messages)
+
     # --- Job management -----------------------------------------------------------
 
     def _render_tool_list(self) -> str:

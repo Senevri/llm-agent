@@ -21,7 +21,7 @@ from custom_logger import setup_logging
 from model_catalog import MODEL_CATALOGS
 from get_ip import get_gateway_ip
 from endpoint_config import BackendConfig, ProxyConfig, CONFIG_PATH
-from llm_utils import discover_context_window
+from llm_utils import discover_context_window, normalize_messages
 
 logger = setup_logging(__name__) # Could use unifiedagent
 
@@ -76,13 +76,21 @@ class APIEndpoint:
 
     def completions(self, client, *, messages, model=None, max_tokens=None,
                     tools=None, tool_choice=None, temperature=None,
-                    reasoning_effort=None, stream=False, **extra):
+                    reasoning_effort=None, stream=False, backend=None, **extra):
         """OpenAI-shaped completion with this endpoint's defaults applied.
 
         Subclasses customise by overriding _maybe_continue (post-response) or
         by overriding completions entirely to use a non-OpenAI transport that
         still returns an OpenAI-shaped ChatCompletion.
+
+        ``backend`` (name of the calling LLMBackend) enables vendor-specific
+        request shaping in this single choke point: per-vendor message
+        normalization and AI Horde's max_tokens -> max_completion_tokens
+        mapping. Callers should pass raw messages; normalizing them here keeps
+        every migrated site free of name-string hacks.
         """
+        if backend:
+            messages = normalize_messages(messages, backend)
         eff = dict(
             model=model or self.model,
             messages=messages,
@@ -96,6 +104,11 @@ class APIEndpoint:
             eff["max_tokens"] = self.max_output_tokens
         elif max_tokens is not None:
             eff["max_tokens"] = max_tokens
+        # AI Horde's OpenAI front only understands max_completion_tokens.
+        if type(self).__name__ == "AIHordeEndpoint" and "max_tokens" in eff:
+            eff["max_completion_tokens"] = eff.pop("max_tokens")
+        # OpenAI SDK rejects explicit None for most optional knobs.
+        eff = {k: v for k, v in eff.items() if v is not None}
 
         resp = client.chat.completions.create(**eff)
         return self._maybe_continue(client, resp, messages, eff=eff)
@@ -680,24 +693,13 @@ class AIHordeEndpoint(APIEndpoint):
 
     def completions(self, client, *, messages, model=None, max_tokens=None,
                     tools=None, tool_choice=None, temperature=None,
-                    reasoning_effort=None, stream=False, **extra):
-        """AI Horde's OpenAI front expects max_completion_tokens.
-
-        Applied here so callers (chat_helpers, taskrouter) no longer need
-        backend-name special-casing.
-        """
-        if max_tokens is None and self.max_output_tokens:
-            max_tokens = self.max_output_tokens
-        if max_tokens is not None:
-            extra["max_completion_tokens"] = max_tokens
-            max_tokens = None
-        kwargs = dict(messages=messages, model=model or self.model,
-                      tools=tools, tool_choice=tool_choice,
-                      temperature=temperature, stream=stream, **extra)
-        if reasoning_effort is not None:
-            kwargs["reasoning_effort"] = reasoning_effort
-        resp = client.chat.completions.create(**kwargs)
-        return self._maybe_continue(client, resp, messages, eff=kwargs)
+                    reasoning_effort=None, stream=False, backend=None, **extra):
+        """Vendor quirks handled by base: max_tokens -> max_completion_tokens
+        mapping + here: AI Horde front rejects reasoning_effort, so drop it."""
+        return super().completions(
+            client, messages=messages, model=model, max_tokens=max_tokens,
+            tools=tools, tool_choice=tool_choice, temperature=temperature,
+            stream=stream, backend=backend, **extra)
 
     def _discover_ctx(self) -> int:
         return discover_context_window(self.base_url, self.model, backend="openai")

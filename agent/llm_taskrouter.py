@@ -109,17 +109,22 @@ class TaskRouter:
         if not client or not isinstance(client, OpenAI):
             raise EndpointError(f"Could not get a valid client! {(task, client, kwargs)}")
         logger.info(f"Using backend '{backend.name}' with model '{model}' for task '{task}'")
-        if "reasoning_effort" in kwargs and backend.type == "aihorde":
-            kwargs.pop("reasoning_effort", None)
-
-        # AI Horde hack: map max_tokens to max_completion_tokens
-        if backend.type == "aihorde" and "max_tokens" in kwargs:
-            kwargs["max_completion_tokens"] = kwargs["max_tokens"]
-
+        # Vendor quirks (aihorde reasoning_effort drop, max_tokens mapping)
+        # now live in APIEndpoint.completions — single choke point.
         messages = kwargs.pop("messages", [])
-        messages = normalize_messages(messages, backend.name)
+        endpoint = getattr(backend, "endpoint", None)
+        if endpoint is None:
+            # Legacy path for bare-client callers without an endpoint wrapper.
+            if backend.type == "aihorde":
+                kwargs.pop("reasoning_effort", None)
+                if "max_tokens" in kwargs:
+                    kwargs["max_completion_tokens"] = kwargs.pop("max_tokens")
+            return client.chat.completions.create(
+                messages=normalize_messages(messages, backend.name),
+                model=model, **kwargs)
         # TODO: BATCH!
-        return client.chat.completions.create(messages=messages, model=model, **kwargs)
+        return endpoint.completions(client, messages=messages, model=model,
+                                    backend=backend.name, **kwargs)
 
 
 def main():

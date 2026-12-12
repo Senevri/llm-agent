@@ -88,4 +88,4 @@ roles:
       - compression_prompt_z
   message_compression_batch:
   snippets:
-    - message_compression_batch.md
+    - message_compression_batch
