@@ -233,7 +233,8 @@ class LLMChat:
                 state._draw_statusbar()
             state._enqueue_profile_snapshot(content)
             self.agent_active = False
-            return self.messages[-1].get("content") 
+            return self.messages[-1].get("content")
+
         except Exception as e:
             self.no_reply = False
             if "request exceeds the context window" in str(e):
