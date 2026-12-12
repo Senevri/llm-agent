@@ -57,8 +57,8 @@ class SimpleLoopTask:
             next_task = self.task.pop(0)
             if not self.task:
                 self.task = next_task # Have the last item repeat
-            return f"{next_task}; Loop ends in {self.get_remaining_time()}\n\n" # TODO: add next_task
-        return f"{self.task}; Loop ends in {self.get_remaining_time()}\n\n"
+            return f"{next_task}; Loop ends in {self.get_remaining_time()}. Use stop_loop to stop prematurely.\n\n" # TODO: add next_task
+        return f"{self.task}; Loop ends in {self.get_remaining_time()}. Use stop_loop to stop prematurely.\n\n"
 
     def is_running(self) -> bool:
         return (
