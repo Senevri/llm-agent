@@ -576,7 +576,16 @@ def tool_implementations() -> dict:
     def _load_file(path: str) -> str:
         mem = InMemoryFile.load(path)
         OPEN_BUFFERS["_current"] = mem
-        return f"[edit_tools] Loaded {mem.path} ({mem.line_count()} lines)"
+        warn = ""
+        _p = Path(mem.path).resolve()
+        bak = _p.with_name(_backup_path(_p))
+        # Orphan .bak with a NEWER mtime than the file = unsaved work from a
+        # crashed session made after this file's last save. Surface it as an
+        # invariant; don't trust folklore or let "stale-looking" backups get rm'd.
+        if bak.is_file() and bak.stat().st_mtime > _p.stat().st_mtime:
+            warn = (f"{chr(10)}[edit_tools] WARNING: newer unsaved buffer in {bak.name}"
+                    f" (bak mtime > file mtime); diff before trusting either.")
+        return f"[edit_tools] Loaded {mem.path} ({mem.line_count()} lines){warn}"
 
     def _create_file(path: str, content: str | None = None) -> str:
         mem = InMemoryFile.create(path)

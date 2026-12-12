@@ -257,13 +257,20 @@ class Compressor:
 
     # keep ai_compress and _format_for_compression as-is
 
-    def ktcwf(messages: list):
-        """Kill ToolCalls With Fire."""
-        return [
-            message for message in messages
-            if not message.get("tool_calls")
-            and message.get("role") != "tool"
-        ]
+    def ktcwf(self, messages: list):
+        """Kill ToolCalls With Fire (preserving assistant text/reasoning)."""
+        cleaned = []
+        for message in messages:
+            if message.get("role") == "tool":
+                continue
+            if message.get("tool_calls"):
+                msg = {k: v for k, v in message.items() if k != "tool_calls"}
+                if msg.get("content") or msg.get("reasoning_content"):
+                    cleaned.append(msg)
+                continue
+            cleaned.append(message)
+        return cleaned
+
 
     def ai_compress(self, sections, max_compressed_tokens=2000, current_batch=0, num_batches=1) -> str:
         logger.debug("ai_compress: sections=%s, max_compressed_tokens=%s", len(sections), max_compressed_tokens)
