@@ -151,7 +151,7 @@ def load_commands():
 
 # --- Commands for CommandDispatcher -------------------------------------------------------------
 
-from tools.bash_tools import run_bash, run_shell
+from tools.bash_tools import run_shell
 
 class Script:
     def __init__(self, repl, command, script, **kwargs):
@@ -164,7 +164,7 @@ class Script:
         if self.command == "python":
             result = self._execute_python(self.script)
         else:
-            result = run_bash(self.script)
+            result = run_shell(self.script, F_U_LLM=True)
         return result
 
     def _execute_python(self, script):
@@ -551,7 +551,11 @@ def shell_command(repl, *args, **kwargs):
     command_str = " ".join(args)
     repl.ui_messages.post(f"[dim]Executing: {command_str}[/dim]")
 
-    result = run_shell(command_str, cwd=Path.cwd(), executable=repl.config.get("executable", None))
+    result = run_shell(
+        command_str,
+        cwd=Path.cwd(),
+        executable=repl.config.get("executable", None),
+        F_U_LLM=True)
 
     repl.ui_messages.post(result)
     return result

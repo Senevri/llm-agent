@@ -60,7 +60,7 @@ def find_shell():
         None,
     )
 
-def run_shell(command: str, executable: str | None = None, cwd: Path = Path.cwd()) -> str:
+def run_shell(command: str, executable: str | None = None, cwd: Path = Path.cwd(), F_U_LLM=False) -> str:
     """Execute a shell command using the best available shell.
 
     Perform the action by beginning with this function. If you are having trouble, iterate
@@ -83,12 +83,13 @@ def run_shell(command: str, executable: str | None = None, cwd: Path = Path.cwd(
     name = Path(executable).name.lower()
 
     if name in ("bash", "bash.exe"):
-        return _run_bash(command, cwd=cwd, executable=executable)
+        return _run_bash(command, cwd=cwd, executable=executable, F_U_LLM=False)
 
     return run_command(
         command,
         cwd=cwd,
         executable=executable,
+        F_U_LLM=False
     )
 
 def run_cmd(command: str, executable=EXECUTABLE, cwd=Path.cwd()) -> str:
@@ -113,7 +114,13 @@ def run_bash(command: str, executable=EXECUTABLE, cwd:str=str(Path.cwd()), timeo
         return _run_bash(command, cwd=cwd, executable=executable, timeout=timeout)
     return run_command(command, cwd=cwd, timeout=timeout)  # Existing CMD fallback
 
-def _run_bash(command: str, cwd: Union[str, Path] = Path.cwd(), executable=None, timeout=TOOL_TIMEOUT) -> str:
+def _run_bash(
+        command: str,
+        cwd: Union[str, Path] = Path.cwd(),
+        executable=None,
+        timeout=TOOL_TIMEOUT,
+        F_U_LLM = False
+        ) -> str:
     """Execute a bash command inside the container environment."""
     logger.info(f"Executing bash: {command}")
     bash = find_bash() or executable
@@ -125,7 +132,7 @@ def _run_bash(command: str, cwd: Union[str, Path] = Path.cwd(), executable=None,
     # subprocess will handle all OS-specific escaping and quoting for you.
     args: List[str] = [bash, "-c", command]
 
-    return run_command(args, cwd=cwd, timeout=timeout)
+    return run_command(args, cwd=cwd, timeout=timeout, F_U_LLM=F_U_LLM;)
 
 
 # Regex to detect shell metacharacters that require a shell to interpret
@@ -154,7 +161,9 @@ def run_command(
         command: Union[str, List[str]],
         cwd: Union[str, Path] = Path.cwd(),
         executable=None,
-        timeout=TOOL_TIMEOUT) -> str:
+        timeout=TOOL_TIMEOUT,
+        F_U_LLM=False
+        ) -> str:
     try:
         if isinstance(command, str):
             command = command.strip()
@@ -170,7 +179,7 @@ def run_command(
                     return "Error: bash not found, cannot execute shell script on Windows."
 
             # SHELL OPERATOR CHECK
-            elif SHELL_META_REGEX.search(command):
+            elif SHELL_META_REGEX.search(command) or F_U_LLM:
                 bash = find_bash()
                 if platform.system() == "Windows" and bash:
                     logger.info("Detected shell operators. Routing through bash -c.")

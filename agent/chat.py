@@ -53,6 +53,8 @@ class LLMChat:
         self.notools = False
         self.agent_active = False
         self._tool_runner = ToolRunner(state, state.ui_messages.post)
+        self.needs_trim = False
+        self.warning_sent = False
 
     @property
     def messages(self):
@@ -184,7 +186,8 @@ class LLMChat:
                 # Emergency trim if needed
                 if self.api.usage.context_pct >= 90.0:
                     # Emergency trim
-                    state._trim_context(force=True)
+                    self.trim_context(force=True)
+
                     state.ui_messages.post(f"[darkred]Emergency Trim - {self.api.usage.summary()}[darkred]", kind="rule")
                     current_messages.append({"role": "system", "content": "Emergency trim context."})
                     with self._state_lock:
@@ -238,7 +241,7 @@ class LLMChat:
         except Exception as e:
             self.no_reply = False
             if "request exceeds the context window" in str(e):
-                state._trim_context(True)
+                self.trim_context(True)
                 state.ui_messages.post(f"[darkred]Emergency Trim - {self.api.usage.summary()}[darkred]", kind="rule", style="darkred")
                 current_messages.append({"role": "system", "content": "Emergency trim context."})
                 with self._state_lock:
@@ -272,7 +275,7 @@ class LLMChat:
 
     def send_message(self, state):
 
-        needs_trim = False
+
         with state._state_lock:
             if state.status == "stop":
                 return "stopped"
@@ -282,16 +285,14 @@ class LLMChat:
             if state.worker:
                 state.worker.profile_update = []
 
-        if needs_trim:
-            response = request_chat_completion(state,
-                [Message("system", self.system_prompt).to_dict(),
-                 Message("user", ("LLM context is running low. Update and compress memories and todos,"
-                                "create a gist file, emergency trim will happen at 90 percent context usage.")).to_dict()],
-                tools=None, tool_choice=None, reasoning_effort="low"
+        if self.needs_trim and not self.warning_sent:
+            # Do the soft thing first.
+            with state._state_lock:
+                self.messages.append(
+                    Message("user", ("LLM context is running low. Update and compress memories and todos,"
+                            "create a gist file, emergency trim will happen at 90 percent context usage.")).to_dict()
                 )
-
-            state.ui_messages.post(response)
-            state._trim_context()
+                self.warning_sent = True
         while isinstance(state.loop_task, SimpleLoopTask) or self.agent_active:
             if state.loop_task and not self.agent_active:
                 next_input = state.loop_task.get_next_input() # KISS and stable
@@ -362,7 +363,7 @@ class LLMChat:
                     new_limit = int(self.api.context_limit / 1.1)
                     self.api.update_context_limit(int(new_limit))
                 logger.warning(f"Failed to update context limit, reduced context from {old_limit} to {new_limit}.")
-            state._trim_context(True)
+            self.trim_context(True)
             state._consolidate_profile()
 
         with self._state_lock:
@@ -373,3 +374,8 @@ class LLMChat:
     def _get_tool_results(self, tool_calls) -> Optional[List[ToolCallResult]]:
         # Shim: body moved to chat_helpers.ToolRunner.get_tool_results
         return self._tool_runner.get_tool_results(tool_calls)
+
+    def trim_context(self, force=False):
+        self.state._trim_context(force)
+        self.needs_trim = False
+        self.warning_sent = False

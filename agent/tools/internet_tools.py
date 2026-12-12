@@ -158,9 +158,9 @@ def wikipedia_lookup(topic: str, mode="summary") -> str:
     try:
         # PoC: curl -sL <url> | w3m -dump -T text/html
         func = modes[mode]
-        print(func)
+        logger.debug(func)
         result = func(topic)
-        print(result)
+        logger.debug(result)
         if isinstance(result, list):
             result = "Topics:\n```yaml\n" + yaml.safe_dump(result) + "```"
         elif isinstance(result, WikipediaPage):
