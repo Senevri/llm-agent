@@ -112,6 +112,10 @@ class TaskRouter:
         if "reasoning_effort" in kwargs and backend.type == "aihorde":
             kwargs.pop("reasoning_effort", None)
 
+        # AI Horde hack: map max_tokens to max_completion_tokens
+        if backend.type == "aihorde" and "max_tokens" in kwargs:
+            kwargs["max_completion_tokens"] = kwargs["max_tokens"]
+
         messages = kwargs.pop("messages", [])
         messages = normalize_messages(messages, backend.name)
         return client.chat.completions.create(messages=messages, model=model, **kwargs)

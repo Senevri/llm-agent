@@ -181,6 +181,7 @@ class LLMChat:
                     self.messages.extend(tool_results)
                 current_messages.extend(tool_results)
 
+                # Emergency trim if needed
                 if self.api.usage.context_pct >= 90.0:
                     # Emergency trim
                     state._trim_context(force=True)
@@ -194,10 +195,11 @@ class LLMChat:
                                     "Continue from the supplied historical summary."
                         })
 
-                # DEBUG: line below
-                #state.ui_messages.post(f"CURRENT MESSAGES: {pformat(str(current_messages))}")
+                # Loop: call completion again with tool results
                 elapsed = time.time() - start_time
-                return
+                # return self._run_send_message(state)  # Recursive call to continue the loop
+                # NO! Bad llm, no cookie. Looping is done by send_message, outside
+                return msg.content or "UNKNOWN"
 
 
             # Calculate elapsed time
@@ -232,7 +234,7 @@ class LLMChat:
                 state._draw_statusbar()
             state._enqueue_profile_snapshot(content)
             self.agent_active = False
-            return
+            return self.messages[-1].get("content")
         except Exception as e:
             self.no_reply = False
             if "request exceeds the context window" in str(e):
