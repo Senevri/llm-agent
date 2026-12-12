@@ -45,7 +45,15 @@ Repo root: E:\docker\llm-agent (Windows host; sandboxed via podman compose).
   P2 = llm_utils.py UsageTracker.record: p==0 fallback prefers FRESH
   estimate_tokens(messages) over stale last_prompt_tokens;
   P3 = chat.py trim_context() calls usage.refresh_estimate(self.messages).
+- Edit-tool backup semantics (reworked, agent/tools/edit_tools.py):
+  _save_backup(mem) (:557) = crash insurance ONLY. Writes the unsaved buffer
+  to hidden .<name>.bak; does NOT call mem.save, does NOT clear _dirty, does
+  NOT touch original_lines (diff/discard keep measuring vs real on-disk file).
+  Backup name single-sourced via _backup_path(path) (:553), used by writer and
+  by _save_file graduation-cleanup (:663). An orphan .<name>.bak beside a file
+  = work that was never saved; check it before trusting edit_load_file output.
 - Uncommitted edits pending commit: chat.py, chat_helpers.py, compress.py,
-  llm_repl.py, llm_utils.py, prompt_generator.py (last commit: "might be borked").
+  llm_repl.py, llm_utils.py, prompt_generator.py, tools/edit_tools.py
+  (last commit: db06ec5; HANDOFF edit adds the backup-semantics note above).
 - Leave alone: run_gemini_agent.py, ad-hoc test_*.py probes, pipeline_agent_v3.py,
   workspace/ copies.

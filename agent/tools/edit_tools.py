@@ -550,10 +550,24 @@ TOOL_SCHEMAS = {
 }
 
 
-def _update_backup(mem):
-    _path = Path(mem.path)
-    res = mem.save(str(_path.resolve().with_name(f".{path}.bak")))
-    logger.info(res)
+def _backup_path(path: Path):
+    return f".{path.name}.bak"
+
+
+def _save_backup(mem):
+    """Crash insurance: persist the *edited buffer* to a hidden .bak.
+
+    NOT an official save: buffer stays _dirty, original_lines untouched,
+    so diff()/discard() keep measuring against the real on-disk file.
+    Cleanup happens in _save_file once the buffer graduates to the real path.
+    """
+    _path = Path(mem.path).resolve()
+    bak = _path.with_name(_backup_path(_path))
+    nl = chr(10)
+    bak.write_text(nl.join(mem.lines) + nl if mem.lines else "", encoding="utf-8")
+    logger.info(f"[edit_tools] Backup of unsaved buffer -> {bak}")
+
+
 
 
 def tool_implementations() -> dict:
@@ -601,7 +615,7 @@ def tool_implementations() -> dict:
         if not mem:
             return "[edit_tools] No file loaded."
         op = mem.replace_lines(start, end, replacement)
-        _update_backup(mem)
+        _save_backup(mem)
         return f"[edit_tools] {op.summary()}"
 
     _replace_lines.__tool_aliases__ = {
@@ -614,7 +628,7 @@ def tool_implementations() -> dict:
         if not mem:
             return "[edit_tools] No file loaded."
         op = mem.insert_after(after_line, text)
-        _update_backup(mem)
+        _save_backup(mem)
         return f"[edit_tools] {op.summary()}"
 
     def _delete_lines(start: int, end: int | None = None) -> str:
@@ -622,7 +636,7 @@ def tool_implementations() -> dict:
         if not mem:
             return "[edit_tools] No file loaded."
         op = mem.delete_lines(start, end)
-        _update_backup(mem)
+        _save_backup(mem)
         return f"[edit_tools] {op.summary()}"
 
     _delete_lines.__tool_aliases__ = {
@@ -635,7 +649,7 @@ def tool_implementations() -> dict:
         if not mem:
             return "[edit_tools] No file loaded."
         op = mem.append(text)
-        _update_backup(mem)
+        _save_backup(mem)
         return f"[edit_tools] {op.summary()}"
 
     def _save_file(path: str | None = None) -> str:
@@ -645,8 +659,9 @@ def tool_implementations() -> dict:
         if path is None or path == "":
             path = None  # let save() use the stored path
 
-        _path = Path(mem.path).with_name(mem.path + ".bak")
-        if _path.is_file:
+        _path = Path(mem.path)
+        _path = _path.with_name(_backup_path(_path))
+        if _path.is_file():
             _path.unlink(True) # TRUE SHOULD HAVE HANDLED THIS
         return mem.save(path)
 
