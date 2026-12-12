@@ -80,11 +80,9 @@ class LLMChat:
         total_bytes = messages_bytes + profile_bytes + prompt_bytes
         return total_bytes
 
-    def _run_send_message(self, state):
+    def _run_send_message(self, state, start_time=time.time()):
         current_messages = list(self.messages)
         # Start timing the entire turn (includes tool calls and retries)
-        start_time = time.time()
-        warning_sent = False
         SEND_TIMEOUT = 60
 
         # Let's mark that the message was sent
@@ -95,26 +93,10 @@ class LLMChat:
             state.current_bg_task.stop()
             state.ui_messages.post(f"[orange]Stopped[/orange]")
             self.agent_active = False
-            return # No nead to return "stopped" string
+            return {} # No nead to return "stopped" string
 
         self.no_reply = False
-        if self.api.usage.context_pct >= 80.0 and not warning_sent:
-            # warn llm.
-            try:
-                warning = state.prompt_gen.generate_prompt(
-                    "warning", {
-                        "snippets": ["context_size_warning"]
-                    },
-                    context_pct=self.api.usage.context_pct,
-                    remaining_tokens=self.api.usage.remaining_tokens
-                    )
-            except Exception as e:
-                logger.error(f"Error generating prompt: {e}")
-                raise e
 
-            state.ui_messages.post(f"[dim]warning - {self.api.usage.summary()}[dim]", kind="rule")
-            current_messages.append({"role": "system", "content": warning})
-            warning_sent = True
         try:
             with state._jobs_lock:
                 job_updates = state.collect_job_updates()
@@ -124,20 +106,24 @@ class LLMChat:
             # json.dumps(self.tool_schemas) # defensive validation
             # TODO: Who owns tools and tool schemas?
             assert len(state.tool_schemas) > 0
+            # This seems like a debug of some sort
             for msg in current_messages[-6:]:
                 state.ui_messages.post(msg["role"], repr(msg.get("content", ""))[:100])
             with self._state_lock:
                 next_input = state._drain_pending_inputs()
             if next_input:
-                self.messages.append({"role": "user", "content": next_input})
-                current_messages.append({"role": "user", "content": next_input})
-                state.ui_messages.post(f'[dim][i]"{next_input}"[/i][/dim]')
+                message = {"role": "user", "content": next_input}
+                self.messages.append(message)
+                current_messages.append(message)
+                state.ui_messages.post(f'[dim][i]"{next_input}"[/dim]')
+                state.message_logger.info(message)
                 if state.worker:
                     state.worker.profile_update.append(next_input)
 
 
             self.agent_active = True
 
+            ## --- PRIMARY CHAT COMPLETION CALL --------------------------------
             response = request_chat_completion(state,
                 current_messages,
                 tools=state.tool_schemas or [],
@@ -183,26 +169,11 @@ class LLMChat:
                     self.messages.extend(tool_results)
                 current_messages.extend(tool_results)
 
-                # Emergency trim if needed
-                if self.api.usage.context_pct >= 90.0:
-                    # Emergency trim
-                    self.trim_context(force=True)
-
-                    state.ui_messages.post(f"[darkred]Emergency Trim - {self.api.usage.summary()}[darkred]", kind="rule")
-                    current_messages.append({"role": "system", "content": "Emergency trim context."})
-                    with self._state_lock:
-                        current_messages = list(self.messages)
-                        current_messages.append({
-                            "role": "system",
-                            "content": "Conversation history compressed. "
-                                    "Continue from the supplied historical summary."
-                        })
-
                 # Loop: call completion again with tool results
-                elapsed = time.time() - start_time
                 # return self._run_send_message(state)  # Recursive call to continue the loop
                 # NO! Bad llm, no cookie. Looping is done by send_message, outside
-                return msg.content or "UNKNOWN"
+
+                return {"start_time": start_time, "content": msg.content, "role": msg.role}
 
 
             # Calculate elapsed time
@@ -226,6 +197,7 @@ class LLMChat:
                     # Legacy: just "/tool" enables all
                     tools_command(state, "on")
 
+
             with state._state_lock:
                 state.no_reply = False
 
@@ -235,10 +207,11 @@ class LLMChat:
                 # self.redraw_prompt = True
                 self.no_reply = False
                 state._draw_statusbar()
+
             state._enqueue_profile_snapshot(content)
             self.agent_active = False
             return self.messages[-1].get("content")
-
+        #return self.messages[-1]
         except Exception as e:
             self.no_reply = False
             if "request exceeds the context window" in str(e):
@@ -281,19 +254,17 @@ class LLMChat:
             if state.status == "stop":
                 return "stopped"
             if self.api.usage.last_prompt_tokens >= self.api.context_limit * TRIM_PCT/100:
-                needs_trim = True
+                self.needs_trim = True
 
             if state.worker:
                 state.worker.profile_update = []
 
-        if self.needs_trim and not self.warning_sent:
-            # Do the soft thing first.
-            with state._state_lock:
-                self.messages.append(
-                    Message("user", ("LLM context is running low. Update and compress memories and todos,"
-                            "create a gist file, emergency trim will happen at 90 percent context usage.")).to_dict()
-                )
-                self.warning_sent = True
+        if self.needs_trim:
+            self.trim_context()
+
+        start_time = time.time()
+        self.warning_sent = False
+
         while isinstance(state.loop_task, SimpleLoopTask) or self.agent_active:
             if state.loop_task and not self.agent_active:
                 next_input = state.loop_task.get_next_input() # KISS and stable
@@ -314,10 +285,30 @@ class LLMChat:
                     with state._state_lock:
                         state.input_queue.put(Message("user", next_input).to_dict())
 
+            # Warn in loop
+            if self.api.usage.context_pct >= 80.0 and not warning_sent:
+                # warn llm.
+                try:
+                    warning = state.prompt_gen.generate_prompt(
+                        "warning", {
+                            "snippets": ["context_size_warning"]
+                        },
+                        context_pct=self.api.usage.context_pct,
+                        remaining_tokens=self.api.usage.remaining_tokens
+                        )
+                except Exception as e:
+                    logger.error(f"Error generating prompt: {e}")
+                    raise e
+
+                state.ui_messages.post(f"[dim]warning - {self.api.usage.summary()}[dim]", kind="rule")
+                with state._state_lock:
+                    self.messages.append({"role": "system", "content": warning})
+                warning_sent = True
 
             #Feels wasteful to not return something
-            result = self._run_send_message(state)
-            if result and result.startswith("API Error"): break
+            result = self._run_send_message(state, start_time=start_time)
+            if result and result.get("content", "").startswith("API Error"): break
+            start_time = result.get("start_time", time.time())
 
 
     def _handle_api_error(self, state, e: Exception) -> bool:
