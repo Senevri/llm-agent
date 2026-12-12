@@ -183,7 +183,7 @@ class LLMChat:
 
                 if self.api.usage.context_pct >= 90.0:
                     # Emergency trim
-                    state._trim_context()
+                    state._trim_context(force=True)
                     state.ui_messages.post(f"[darkred]Emergency Trim - {self.api.usage.summary()}[darkred]", kind="rule")
                     current_messages.append({"role": "system", "content": "Emergency trim context."})
                     with self._state_lock:
@@ -236,7 +236,7 @@ class LLMChat:
         except Exception as e:
             self.no_reply = False
             if "request exceeds the context window" in str(e):
-                state._trim_context()
+                state._trim_context(True)
                 state.ui_messages.post(f"[darkred]Emergency Trim - {self.api.usage.summary()}[darkred]", kind="rule", style="darkred")
                 current_messages.append({"role": "system", "content": "Emergency trim context."})
                 with self._state_lock:
@@ -368,26 +368,6 @@ class LLMChat:
                 self.messages.pop()
         return False
 
-    def compress_sections(self, sections):
-        try:
-            logger.debug((self.api.context_limit, len(sections)))
-            if estimate_tokens(sections[:-1]) > self.api.context_limit:
-                compressor = Compressor(self.api, self.max_context_messages)
-                content = compressor.ai_compress(sections[1:-1], max_compressed_tokens=self.api.context_limit//2)
-
-                if content:
-                    sections = [content, sections[-1]]
-                    logger.warning (f"condensed system prompt to {content}")
-        except APIConnectionError:
-            if self.api:
-                logger.warning(f"{self.api.name}: {self.api.base_url} is not reachable")
-            else:
-                logger.warning("API is not reachable")
-        except BadRequestError as e:
-            if "max_context_length" in  str(e):
-                logger.error("Could not compress; Compress model has too small a window.")
-        except Exception as ex:
-            logger.error(f"Fallback for exception: {ex}")
     def _get_tool_results(self, tool_calls) -> Optional[List[ToolCallResult]]:
         # Shim: body moved to chat_helpers.ToolRunner.get_tool_results
         return self._tool_runner.get_tool_results(tool_calls)

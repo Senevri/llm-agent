@@ -13,6 +13,7 @@ _apply_profile_update, focused_agent.py) keep their contract.
 """
 
 import json
+from json.decoder import JSONDecodeError
 import os
 import secrets
 import time
@@ -90,6 +91,7 @@ def request_chat_completion(
         )
     # fails if no client, ofc.
     # TODO: taskrouter with "chat"
+
     response = state.client.chat.completions.create(
         model=state.model,
         temperature=temperature,
@@ -160,7 +162,11 @@ class ToolRunner:
                     len(tc.function.arguments or ""),
                     tc.function.arguments,
                 )
-                args = json.loads(tc.function.arguments or "{}")
+                try:
+                    args = json.loads(tc.function.arguments or "{}")
+                except JSONDecodeError as ex:
+                    raise ValueError(f"Invalid arguments: {tc.function.arguments}")
+
                 if not isinstance(args, dict):
                     raise ValueError("Tool arguments must be a JSON object.")
 
