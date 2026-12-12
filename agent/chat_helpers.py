@@ -78,6 +78,11 @@ def request_chat_completion(
     """
     find_nuls([messages, tools, tool_choice])
     state.last_message_time = time.time()
+    # chat_helpers.py, inside request_chat_completion, right after `state.last_message_time = time.time()`
+    if max_tokens is None and getattr(state, "backend", None) == "aihorde":
+        ep = getattr(getattr(state, "api", None), "endpoint", None)
+        max_tokens = getattr(ep, "max_output_tokens", None) or 2048
+
 
     if state.notools or os.getenv("BITNET", "0") == "1":
         if tools:
@@ -91,6 +96,7 @@ def request_chat_completion(
         )
     # fails if no client, ofc.
     # TODO: taskrouter with "chat"
+
 
     response = state.client.chat.completions.create(
         model=state.model,
