@@ -74,6 +74,36 @@ class APIEndpoint:
             logger.error(f"Could not build model: {(cfg.model, cfg.base_url, cfg.port)}")
             return None
 
+    def completions(self, client, *, messages, model=None, max_tokens=None,
+                    tools=None, tool_choice=None, temperature=None,
+                    reasoning_effort=None, stream=False, **extra):
+        """OpenAI-shaped completion with this endpoint's defaults applied.
+
+        Subclasses customise by overriding _maybe_continue (post-response) or
+        by overriding completions entirely to use a non-OpenAI transport that
+        still returns an OpenAI-shaped ChatCompletion.
+        """
+        eff = dict(
+            model=model or self.model,
+            messages=messages,
+            tools=tools, tool_choice=tool_choice,
+            temperature=temperature, reasoning_effort=reasoning_effort,
+            stream=stream, **extra,
+        )
+        # The one line that fixes the 512 bug for EVERY endpoint at once:
+        # KoboldCpp (api_endpoint.py:278) and AIHorde (:610) already set this.
+        if max_tokens is None and self.max_output_tokens:
+            eff["max_tokens"] = self.max_output_tokens
+        elif max_tokens is not None:
+            eff["max_tokens"] = max_tokens
+
+        resp = client.chat.completions.create(**eff)
+        return self._maybe_continue(client, resp, messages, eff=eff)
+
+    def _maybe_continue(self, client, resp, messages, *, eff):
+        """Post-response hook. Base: no-op. Override for small-budget backends."""
+        return resp
+
     def _resolve_api_key(self, cfg: BackendConfig) -> str:
         if cfg.api_key:
             return cfg.api_key
