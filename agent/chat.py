@@ -116,7 +116,7 @@ class LLMChat:
                 self.messages.append(message)
                 current_messages.append(message)
                 state.ui_messages.post(f'[dim][i]"{next_input}"[/dim]')
-                state.message_logger.info(message)
+                state.message_logger.info(f"User      - {message}")
                 if state.worker:
                     state.worker.profile_update.append(next_input)
 
@@ -230,7 +230,7 @@ class LLMChat:
                         "content": "Your conversation history has been compressed. "
                                 "Continue from the supplied historical summary."
                     })
-                return
+                return {}
             if isinstance(e, APIConnectionError):
                 # if (e.request.status_code == 400
                 #     and "Invalid value for 'tool choice'" in str(e)):
@@ -252,7 +252,7 @@ class LLMChat:
                 raise APIError(f"Response timed out after {elapsed:.2f}s")
             if not self._handle_api_error(state, e):
                 self.agent_active = False
-                return f"API Error: {e}"
+                return {"content":f"API Error: {e}", "role":"system"}
 
     def send_message(self, state):
 
@@ -298,7 +298,7 @@ class LLMChat:
                 try:
                     warning = state.prompt_gen.generate_prompt(
                         "warning", # ROLE NAME
-                        "warning", { # PROMPT
+                        { # PROMPT
                             "snippets": ["context_size_warning"]
                         },
                         context_pct=self.api.usage.context_pct,
