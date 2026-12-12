@@ -285,9 +285,9 @@ class LLMChat:
         if needs_trim:
             response = request_chat_completion(state,
                 [Message("system", self.system_prompt).to_dict(),
-                 Message("user", ("running low on context, update and compress memories and todos, "
-                                "create a gist file, emergency trim at 90 percent context usage")).to_dict()],
-                tools=None, tool_choice=None
+                 Message("user", ("LLM context is running low. Update and compress memories and todos,"
+                                "create a gist file, emergency trim will happen at 90 percent context usage.")).to_dict()],
+                tools=None, tool_choice=None, reasoning_effort="low"
                 )
 
             state.ui_messages.post(response)
