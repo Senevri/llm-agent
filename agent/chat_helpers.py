@@ -78,6 +78,10 @@ def request_chat_completion(
     find_nuls([messages, tools, tool_choice])
     state.last_message_time = time.time()
 
+    # AI Horde hack: map max_tokens to max_completion_tokens
+    kwargs = {}
+    if state.backend == "aihorde" and max_tokens is not None:
+        kwargs["max_completion_tokens"] = max_tokens
     if state.notools or os.getenv("BITNET", "0") == "1":
         if tools:
             logger.debug("tools suppressed (notools=%s)", state.notools)
@@ -86,7 +90,8 @@ def request_chat_completion(
             messages=normalize_messages(messages, state.backend),
             temperature=temperature,
             reasoning_effort=reasoning_effort,
-            max_tokens=max_tokens
+            max_tokens=max_tokens,
+            **kwargs
         )
     # fails if no client, ofc.
     # TODO: taskrouter with "chat"
@@ -97,12 +102,9 @@ def request_chat_completion(
         max_tokens=max_tokens,
         messages=normalize_messages(messages, state.backend),
         tools=tools,
-        tool_choice=tool_choice
+        tool_choice=tool_choice,
+        **kwargs
     )
-    choice = response.choices[0]
-    response_logger.debug("Using %s with %s", state.backend, state.model)
-    response_logger.debug("Finish reason: %s", choice.finish_reason)
-    response_logger.debug("Tool calls: %r", choice.message.tool_calls)
     response_logger.debug("Usage: %r", response.usage)
 
     return response

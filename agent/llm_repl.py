@@ -462,8 +462,7 @@ class LLMRepl:
                     Panel(
                         Markdown(f"{dict(msg).get("reasoning_content")}"),
                         title="Assistant(Reasoning)", padding=(0,1,0,0), style="dim"))
-            self.ui_messages.post(Panel(Markdown(content), title="Assistant", box=box.HORIZONTALS, padding=(0,1,0,0)))
-
+        self.ui_messages.post(Panel(Markdown(content), title="Assistant", box=box.HORIZONTALS, padding=(0,1,0,0)))
 
     def _toolbar_fragments(self):
         try:
