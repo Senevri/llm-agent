@@ -79,41 +79,34 @@ def request_chat_completion(
     """
     find_nuls([messages, tools, tool_choice])
     state.last_message_time = time.time()
-    # chat_helpers.py, inside request_chat_completion, right after `state.last_message_time = time.time()`
-    if max_tokens is None and getattr(state, "backend", None) == "aihorde":
-        ep = getattr(getattr(state, "api", None), "endpoint", None)
-        max_tokens = getattr(ep, "max_output_tokens", None) or 2048
-
-
-    # AI Horde hack: map max_tokens to max_completion_tokens
-    kwargs = {}
-    if state.backend == "aihorde" and max_tokens is not None:
-        kwargs["max_completion_tokens"] = max_tokens
-    if state.notools or os.getenv("BITNET", "0") == "1":
-        if tools:
-            logger.debug("tools suppressed (notools=%s)", state.notools)
-        return state.client.chat.completions.create(
-            model=state.model,
-            messages=normalize_messages(messages, state.backend),
-            temperature=temperature,
-            reasoning_effort=reasoning_effort,
-            max_tokens=max_tokens,
-            **kwargs
-        )
+    # Route through the APIEndpoint.completions interface so per-endpoint
+    # defaults (max_output_tokens, max_completion_tokens mapping,
+    # continue-on-truncation) apply in one place. The raw SDK call remains
+    # only as a fallback for callers without an endpoint handle.
+    endpoint = getattr(getattr(state, "api", None), "endpoint", None)
     # fails if no client, ofc.
     # TODO: taskrouter with "chat"
-
-
-    response = state.client.chat.completions.create(
+    kwargs = dict(
         model=state.model,
         temperature=temperature,
         reasoning_effort=reasoning_effort,
         max_tokens=max_tokens,
         messages=normalize_messages(messages, state.backend),
-        tools=tools,
-        tool_choice=tool_choice,
-        **kwargs
     )
+    if state.notools or os.getenv("BITNET", "0") == "1":
+        if tools:
+            logger.debug("tools suppressed (notools=%s)", state.notools)
+    else:
+        kwargs["tools"] = tools
+        kwargs["tool_choice"] = tool_choice
+
+    if endpoint is None:
+        # Legacy AI Horde hack, fallback path only.
+        if max_tokens is not None and getattr(state, "backend", None) == "aihorde":
+            kwargs["max_completion_tokens"] = kwargs.pop("max_tokens")
+        response = state.client.chat.completions.create(**kwargs)
+    else:
+        response = endpoint.completions(state.client, **kwargs)
     response_logger.debug("Usage: %r", response.usage)
 
     return response

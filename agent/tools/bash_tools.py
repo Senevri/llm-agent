@@ -132,7 +132,7 @@ def _run_bash(
     # subprocess will handle all OS-specific escaping and quoting for you.
     args: List[str] = [bash, "-c", command]
 
-    return run_command(args, cwd=cwd, timeout=timeout, F_U_LLM=F_U_LLM;)
+    return run_command(args, cwd=cwd, timeout=timeout, F_U_LLM=F_U_LLM)
 
 
 # Regex to detect shell metacharacters that require a shell to interpret

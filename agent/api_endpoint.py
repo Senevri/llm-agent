@@ -678,6 +678,27 @@ class AIHordeEndpoint(APIEndpoint):
             self.model,
         )
 
+    def completions(self, client, *, messages, model=None, max_tokens=None,
+                    tools=None, tool_choice=None, temperature=None,
+                    reasoning_effort=None, stream=False, **extra):
+        """AI Horde's OpenAI front expects max_completion_tokens.
+
+        Applied here so callers (chat_helpers, taskrouter) no longer need
+        backend-name special-casing.
+        """
+        if max_tokens is None and self.max_output_tokens:
+            max_tokens = self.max_output_tokens
+        if max_tokens is not None:
+            extra["max_completion_tokens"] = max_tokens
+            max_tokens = None
+        kwargs = dict(messages=messages, model=model or self.model,
+                      tools=tools, tool_choice=tool_choice,
+                      temperature=temperature, stream=stream, **extra)
+        if reasoning_effort is not None:
+            kwargs["reasoning_effort"] = reasoning_effort
+        resp = client.chat.completions.create(**kwargs)
+        return self._maybe_continue(client, resp, messages, eff=kwargs)
+
     def _discover_ctx(self) -> int:
         return discover_context_window(self.base_url, self.model, backend="openai")
         # response = httpx2.request("GET", f"https://aihorde.net/api/v2/status/models/{self.model}", timeout=10)

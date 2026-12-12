@@ -430,100 +430,105 @@ def repl_command(repl, *args, **kwargs):
 def tools_command(repl, *args, **kwargs):
     """
     list available tools.
-    Args: <reload|off|on>
-    banned: list banned, enable_all enables unbanned tools
+    Args: <reload|off|on|banned|enable_all>
     or allow|deny|enable|disable|ban|unban <tool|*>
-    call <tool> key=value
+    call <tool> [key=value ...]
     """
+    sub = args[0] if args else None
 
-    if "reload" in args:
+    if sub == "reload":
         repl.skills_manager.discover_skills()
         repl.tool_registry = repl.create_tool_registry(repl)
         repl.ui_messages.post("[yellow]Tools reloaded.[/yellow]")
         return
-    elif "off" in args:
+
+    if sub == "off":
         repl.notools = True
         repl.ui_messages.post("[yellow]Tools disabled.[/yellow]")
         return
-    elif "on" in args:
+
+    if sub == "on":
         repl.notools = False
         repl.ui_messages.post("[yellow]Tools enabled.[/yellow]")
         return
-    elif "banned" == args[0]:
-        # List banned tools
+
+    if sub == "banned":
         banned = repl.tool_registry.get_banned_tools()
         repl.ui_messages.post("[red]Banned tools:[/red]")
-        if banned:
-            repl.ui_messages.post(f' - {", ".join(banned)}')
-        else:
-            repl.ui_messages.post("  (none)")
+        repl.ui_messages.post(f' - {", ".join(banned)}' if banned else "  (none)")
         return
-    elif args and len(args) > 1:
-        if "allow" == args[0]:
+
+    if sub == "enable_all":
+        enabled_count = 0
+        for tool_name in repl.tool_registry._tools.keys():
+            if not repl.tool_registry.is_banned(tool_name):
+                repl.tool_registry.enable_tool(tool_name)
+                enabled_count += 1
+        repl.ui_messages.post(f"[green]Enabled {enabled_count} non-banned tools[/green]")
+        return
+
+    if sub == "call":
+        if len(args) < 2:
+            repl.ui_messages.post("[red]Usage: /tools call <tool> [key=value ...][/red]")
+            return
+        coerced_kwargs = {k: _coerce(v) for k, v in kwargs.items()}
+        try:
+            result = repl.tool_registry.execute(args[1], **coerced_kwargs)
+        except Exception as e:
+            repl.ui_messages.post(f"[red]{type(e).__name__}: {e}[/red]")
+            return None
+        if result is not None:
+            repl.ui_messages.post(str(result))
+        return result
+
+    if sub in ("allow", "deny", "disable", "enable", "ban", "unban"):
+        targets = args[1:]
+        if not targets:
+            repl.ui_messages.post(f"[red]Usage: /tools {sub} <tool|*>[/red]")
+            return
+
+        if sub == "allow":
             repl.tool_registry.disable_tool("*")
-            for arg in args[1:]:
+            for arg in targets:
                 repl.tool_registry.enable_tool(arg)
-            return
-        elif "deny" == args[0]:
+            repl.ui_messages.post(f"[green]Allowed only: {', '.join(targets)}[/green]")
+        elif sub == "deny":
             repl.tool_registry.enable_tool("*")
-            for arg in args[1:]:
+            for arg in targets:
                 repl.tool_registry.disable_tool(arg)
-            return
-        elif "disable" == args[0]:
-            for arg in args[1:]:
+            repl.ui_messages.post(f"[yellow]Denied: {', '.join(targets)}[/yellow]")
+        elif sub == "disable":
+            for arg in targets:
                 repl.tool_registry.disable_tool(arg)
-            return
-        elif "enable" == args[0]:
-            # Enable specific tools, respecting ban list
-            for arg in args[1:]:
+            repl.ui_messages.post(f"[yellow]Disabled: {', '.join(targets)}[/yellow]")
+        elif sub == "enable":
+            for arg in targets:
                 if repl.tool_registry.enable_tool_if_not_banned(arg):
                     repl.ui_messages.post(f"[green]Enabled tool: {arg}[/green]")
                 else:
                     repl.ui_messages.post(f"[red]Cannot enable '{arg}': tool is banned or not found[/red]")
-            return
-        elif "enable_all" == args[0]:
-            # Enable all non-banned tools
-            enabled_count = 0
-            for tool_name in repl.tool_registry._tools.keys():
-                if not repl.tool_registry.is_banned(tool_name):
-                    repl.tool_registry.enable_tool(tool_name)
-                    enabled_count += 1
-            repl.ui_messages.post(f"[green]Enabled {enabled_count} non-banned tools[/green]")
-            return
-        elif "ban" == args[0]:
-            # Ban tools permanently
-            for arg in args[1:]:
+        elif sub == "ban":
+            for arg in targets:
                 repl.tool_registry.ban_tool(arg)
                 repl.ui_messages.post(f"[red]Banned tool: {arg}[/red]")
-            return
-        elif "unban" == args[0]:
-            # Unban tools
-            for arg in args[1:]:
+        elif sub == "unban":
+            for arg in targets:
                 repl.tool_registry.unban_tool(arg)
                 repl.ui_messages.post(f"[green]Unbanned tool: {arg}[/green]")
-            return
-        elif "call" == args[0]:
+        return
 
-            if len(args) < 2:
-                raise ValueError("Usage: /tools call <tool> [key=value ...]")
+    if sub is not None:
+        repl.ui_messages.post(f"[red]Unknown /tools subcommand: {sub}[/red]")
+        return
 
-            return repl.tool_registry.execute(args[1], **kwargs)
-
-
-    # repl.ui_messages.post("[yellow]Available skills:[/yellow]")
-    # repl.ui_messages.post(repl.skills_manager.get_catalog_summary())
-    # for skill_id, meta in repl.skills_manager.catalog.items() or {}:
-    #     repl.ui_messages.post(f"  - {meta.name}: {meta.description}")
     repl.ui_messages.post("[yellow]Available tools:[/yellow]")
     repl.ui_messages.post(f' - {", ".join(repl.tool_registry.list_tools())}')
     repl.ui_messages.post("[yellow]Disabled tools:[/yellow]")
-    repl.ui_messages.post(f' - {", ".join(repl.tool_registry._disabled_tools)}')
+    disabled = repl.tool_registry._disabled_tools
+    repl.ui_messages.post(f' - {", ".join(disabled)}' if disabled else "  (none)")
     repl.ui_messages.post("[yellow]Banned tools:[/yellow]")
     banned = repl.tool_registry.get_banned_tools()
-    if banned:
-        repl.ui_messages.post(f' - {", ".join(banned)}')
-    else:
-        repl.ui_messages.post("  (none)")
+    repl.ui_messages.post(f' - {", ".join(banned)}' if banned else "  (none)")
 
 
 def load_command(repl, *args, **kwargs):
