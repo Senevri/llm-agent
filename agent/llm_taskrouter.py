@@ -6,7 +6,7 @@ from model_catalog import get_all_models
 from custom_logger import setup_logging
 from llm_utils import normalize_messages
 
-logger = setup_logging("TaskRouter", level="INFO")
+logger = setup_logging("TaskRouter", level="WARNING")
 
 # define stuff in yaml and accont for in routing
 # TODO: WIP
@@ -47,10 +47,15 @@ class LazyInitBackend():
         return self.api._get_endpoint()
 
 class TaskRouter:
-    def __init__(self, primary_backend=None, primary_model: str | None=None):
-        self.available_models = get_all_models()
+    def __init__(
+        self,
+        primary_backend=None,
+        primary_model: str | None = None,
+        push_output=None,
+    ):
         self.primary_backend = primary_backend
         self.primary_model = primary_model
+        self.post = push_output or (lambda *args, **kwargs: None)
 
         self.task_default_models = {
             "backends": ["koboldcpp", "llamacpp", "ollama"],
@@ -108,7 +113,9 @@ class TaskRouter:
         client, model = backend.get_client()
         if not client or not isinstance(client, OpenAI):
             raise EndpointError(f"Could not get a valid client! {(task, client, kwargs)}")
-        logger.info(f"Using backend '{backend.name}' with model '{model}' for task '{task}'")
+        infomsg = f"Using backend '{backend.name}' with model '{model}' for task '{task}'"
+        self.post(infomsg)
+        logger.info(infomsg)
         # Vendor quirks (aihorde reasoning_effort drop, max_tokens mapping)
         # now live in APIEndpoint.completions — single choke point.
         messages = kwargs.pop("messages", [])

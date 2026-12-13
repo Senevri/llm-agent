@@ -105,17 +105,21 @@ from llm_taskrouter import TaskRouter
 logger = setup_logging(
     "LLMReplV3", level="DEBUG" if os.getenv("DEBUG") else "WARNING",
     log_dir=Path.cwd() / "logs",
-    colors=True
+    colors=True,
     )
 
 # 2. OPTIONAL BUT RECOMMENDED: Remove the standard StreamHandler to prevent
 # duplicate console prints, since the Queue Listener will handle console output safely.
-for h in list(logger.handlers):
-    if isinstance(h, logging.StreamHandler) and not isinstance(h, logging.FileHandler):
-        _log_fmt = h.formatter
-        logger.removeHandler(h)
-    elif isinstance(h, LogQueueHandler):
-        logger.removeHandler(h)
+# List of loggers we want to make UI friendly
+my_loggers = [logger, setup_logging("TaskRouter")]
+_log_fmt = None
+for _lg in my_loggers:
+    for h in list(_lg.handlers):
+        if isinstance(h, logging.StreamHandler) and not isinstance(h, logging.FileHandler):
+            _log_fmt = h.formatter
+            _lg.removeHandler(h)
+        elif isinstance(h, LogQueueHandler):
+            _lg.removeHandler(h)
 
 if not _log_fmt:
     format_str = '%(asctime)s - %(levelname)s - %(name)s - %(message)s'
@@ -124,7 +128,8 @@ if not _log_fmt:
 _log_queue = queue.Queue()
 _log_handler = LogQueueHandler(_log_queue)
 _log_handler.setFormatter(_log_fmt)
-logger.addHandler(_log_handler)  # __getattr__ cleanly delegates this to the underlying logger
+for _lg in my_loggers:
+    _lg.addHandler(_log_handler)  # __getattr__ cleanly delegates this to the underlying logger
 
 # 4. Start the listener
 _log_listener = LogQueueListener(_log_queue, _log_fmt)
@@ -145,9 +150,10 @@ atexit.register(_stop_log_listener)
 
 print("Logger:", logger.name)
 print("Handlers:")
-for h in logger.handlers:
-    print(f"  {type(h).__name__}: {id(h)}")
-print("Propagation:", logger.propagate)
+for _lg in my_loggers:
+    for h in _lg.handlers:
+        print(f"  {type(h).__name__}: {id(h)}")
+print("Propagation:", _lg.propagate)
 
 _active_repls = 0
 _active_repls_lock = threading.Lock()
@@ -259,6 +265,7 @@ try:
     from prompt_toolkit import PromptSession
     from prompt_toolkit.history import FileHistory
     from prompt_toolkit.output import create_output
+    from prompt_toolkit.auto_suggest import AutoSuggestFromHistory
     #from prompt_toolkit.keybindings import KeyBindings
     # try to find history file
     possible_paths = [
@@ -330,6 +337,7 @@ class LLMRepl:
                 self.api,  # <-- active chat backend (tracks usage & chat context_limit)
                 self.max_context_messages,
                 compress_threshold=round(TRIM_PCT),
+                push_output = self.ui_messages.post
             )
         else:
             # Keep in sync if /backend or load_config swaps self.api
@@ -755,9 +763,13 @@ class LLMRepl:
 
 
 
-    def _start_background_send(self, user_input: str | None) -> bool:
+    def _start_background_send(self, user_input: str | Message | None) -> bool:
         if user_input:
-            self.messages.append(Message("user", user_input).to_dict())
+            if isinstance(user_input, str):
+            #self.messages.append(Message("user", user_input).to_dict())
+                self.input_queue.put(Message("user", user_input))
+            else:
+                self.input_queue.put(user_input)
         if self._status == "stop":
             return False
         self.agent_active = True
@@ -809,7 +821,7 @@ class LLMRepl:
         if not self.worker:
             logger.warning("No profileworker!")
             return
-        user_input = "\n".join(self.worker.profile_update)
+        user_input = "\n".join(f"{u.role}:{u.content}" for u in self.worker.profile_update)
         # Let's not enqueue an empty update
         if not user_input.strip():
             return
@@ -857,9 +869,9 @@ class LLMRepl:
 
          return commands, command_definitions
 
-    def _drain_pending_inputs(self) -> str | None:
+    def _drain_pending_inputs(self) -> dict[str, Message] | None:
         """Pop everything queued so far and join into one input."""
-        parts: list[str] = []
+        parts: list[str | Message] = []
         while True:
             try:
                 parts.append(self.pending_user_inputs.get_nowait())
@@ -875,12 +887,27 @@ class LLMRepl:
                 break
             if isinstance(item, Message):
                 if item.send_time is None or item.send_time <= now:
-                    parts.append(item.content)
+                    parts.append(item)
                 else:
                     deferred.append(item)
         for item in deferred:
             self.input_queue.put(item)
-        return "\n".join(p for p in parts if p and isinstance(p, str)) or None
+
+        outputs = {}
+        for part in parts:
+            if isinstance(part, str):
+                _id = "user"
+                part = Message("user", part)
+            if isinstance(part, Message):
+                _id = part.params.get("name", part.role)
+            msg = outputs.get(_id, Message("user", "", params={"name": _id}))
+            msg.content += "\n" + part.content
+            if msg.content.strip():
+                outputs[_id] = msg # Probably mutated but eh
+
+        return outputs
+        # for id, message in outputs:
+        # return "\n".join(p for p in parts if p and isinstance(p, str)) or None
 
     def _poll_background_tasks(self) -> None:
         """Non-blocking check for background send completion/output."""
@@ -905,14 +932,17 @@ class LLMRepl:
 
         # If the user typed stuff while the model was busy, start the next turn now.
         try:
-            next_input = self._drain_pending_inputs()
-            if next_input is None or next_input == "None" or not next_input.strip():
+            next_inputs = self._drain_pending_inputs()
+            if next_inputs in (None, "None", []):
+
                 return
             self.ui_messages.post("[dim]Processing queued user input...[/dim]")
-            self.ui_messages.post(f'[dim][i]"{next_input}"[/i][/dim]')
 
+            self.ui_messages.post(f'[dim][i]"{"\n".join([f"{k}:{v.content}" for k,v in next_inputs.items()])}"[/i][/dim]')
 
-            self._start_background_send(next_input)
+            for m in next_inputs.values():
+                if not self.current_bg_task:
+                    self._start_background_send(m)
             return
         except queue.Empty:
             pass
@@ -1074,6 +1104,49 @@ class LLMRepl:
                 return (True, None)
         return (False, None)
 
+    # --- Fancy code, bite me. -------------------------------------------------
+
+    def _do_stop(self):
+        with self._state_lock:
+            self._status = "stop"
+            self.agent_active = False
+
+        if self.loop_task:
+            try:
+                with self._state_lock:
+                    self.loop_task.stop()
+                    self.loop_task.cleanup()
+            except Exception as e:
+                logger.error("Error stopping loop task: %s", e)
+                self.loop_task = None
+
+        if self.current_bg_task:
+            try:
+                self.current_bg_task.stop()
+            except Exception as e:
+                logger.error("Error stopping background task: %s", e)
+            self.current_bg_task = None
+
+        self.ui_messages.post("[dim]Stopped active tasks.[/dim]")
+
+    def _interrupt(self):
+        raise KeyboardInterrupt("Interrupted by user")
+
+
+
+    def break_on_special(self, user_input:str):
+        breaks = {
+            "quit": lambda : True,
+            "keyboard_interrupt": self._interrupt,
+            "stop": self._do_stop
+        }
+
+        if user_input in breaks:
+            self._draw_end_rule()
+            return breaks[user_input]()
+
+    # --- //Bite me! -----------------------------------------------------------
+
 
     async def _run(self):
         try:
@@ -1101,6 +1174,7 @@ class LLMRepl:
                 prompt_session = PromptSession(
                     history=FileHistory(str(history_path)),
                     output=create_output(),
+                    auto_suggest=AutoSuggestFromHistory(),
                     refresh_interval=1,)
             result = ""
             self.user_messages=[]
@@ -1157,10 +1231,8 @@ class LLMRepl:
                             self._status="run"
                             user_input = await self.get_user_prompt(prompt_session)
                             # logger.warning(user_input)
-                            if user_input in ["keyboard_interrupt", "stop", "quit"]:
-                                self._draw_end_rule()
-                                self.current_bg_task.stop() # Don't care
-                                raise KeyboardInterrupt("Interrupted by User")
+                            if self.break_on_special(user_input):
+                                break
 
                         messages = self.user_messages
                         self.user_messages = []
@@ -1210,8 +1282,9 @@ class LLMRepl:
                         self.no_reply = False
                         if self.loop_task:
                             try:
-                                self.loop_task.stop()
-                                self.loop_task.cleanup()
+                                with self._state_lock:
+                                    self.loop_task.stop()
+                                    self.loop_task.cleanup()
                                 logger.warning("Loop task interrupted!")
                                 continue
                             except Exception as e:
@@ -1221,6 +1294,7 @@ class LLMRepl:
                         if self.agent_active and self.current_bg_task:
                             with self._state_lock:
                                 self._status = "stop"
+                                self.agent_active = False # Should I be doing this?
                             logger.warning("Interrupted by user")
                             with self._state_lock:
                                 self.messages.append({"role": "user", "content": "stop"})
