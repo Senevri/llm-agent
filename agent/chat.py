@@ -91,7 +91,6 @@ class LLMChat:
         state.ui_messages.post(
             f"\n[dim]Thinking...   ({use_bytes} bytes, {estimate_tokens(self.messages)} tokens)[/dim]")
         if self.status == "stop":
-            state.current_bg_task.stop()
             state.ui_messages.post(f"[orange]Stopped[/orange]")
             self.agent_active = False
             return {} # No nead to return "stopped" string
