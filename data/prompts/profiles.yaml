@@ -87,5 +87,5 @@ roles:
       #- message_compression
       - compression_prompt_z
   message_compression_batch:
-  snippets:
-    - message_compression_batch
+    snippets:
+      - message_compression_batch
