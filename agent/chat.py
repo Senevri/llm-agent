@@ -116,12 +116,16 @@ class LLMChat:
             for msg in current_messages[-6:]:
                 state.ui_messages.post(msg["role"], repr(msg.get("content", ""))[:100])
             with self._state_lock:
-                next_input = state._drain_pending_inputs()
-            if next_input:
-                message = {"role": "user", "content": next_input}
+                next_inputs = state._drain_pending_inputs()
+            for next_input in next_inputs.values():
+                if not isinstance(next_input, Message):
+                    message = {"role": "user", "content": next_input}
+                else:
+                    message = next_input.to_dict()
+                content = message.get("content", "")
                 self.messages.append(message)
                 current_messages.append(message)
-                state.ui_messages.post(f'[dim][i]"{next_input}"[/dim]')
+                state.ui_messages.post(f'[dim][i]"{content}"[/dim]')
                 state.message_logger.info(f"User      - {message}")
                 if state.worker:
                     state.worker.profile_update.append(next_input)
@@ -185,7 +189,7 @@ class LLMChat:
                 # return self._run_send_message(state)  # Recursive call to continue the loop
                 # NO! Bad llm, no cookie. Looping is done by send_message, outside
 
-                return {"start_time": start_time, "content": msg.content, "role": msg.role}
+                return {"start_time": start_time, "content": msg.content or "No result.", "role": msg.role}
 
 
             # Calculate elapsed time
@@ -223,7 +227,9 @@ class LLMChat:
             state._enqueue_profile_snapshot(content)
             self.agent_active = False
             return self.messages[-1].get("content")
-        #return self.messages[-1]
+            #return self.messages[-1]
+        except KeyboardInterrupt:
+            raise
         except Exception as e:
             self.no_reply = False
             if "request exceeds the context window" in str(e):
@@ -260,6 +266,7 @@ class LLMChat:
             if not self._handle_api_error(state, e):
                 self.agent_active = False
                 return {"content":f"API Error: {e}", "role":"system"}
+            return {"content": f"Fatal API Error: {e}", "role": "system"}
 
     def send_message(self, state):
 
@@ -280,8 +287,12 @@ class LLMChat:
                 self.api.usage.refresh_estimate(self.messages)
                 if self.api.usage.last_prompt_tokens >= self.api.context_limit * TRIM_PCT/100:
                     self.needs_trim = True
+                if self.status == "stop":
+                    self.agent_active = False
+                    break
             if self.needs_trim:
                 self.trim_context()
+
             if state.loop_task and not self.agent_active:
                 next_input = state.loop_task.get_next_input() # KISS and stable
                 if self.status=="stop":
@@ -299,7 +310,7 @@ class LLMChat:
                 else:
                     state.ui_messages.post(f"[green]Loop task: {next_input}[/green]")
                     with state._state_lock:
-                        state.input_queue.put(Message("user", next_input).to_dict())
+                        state.input_queue.put(Message("user", next_input))
 
             # Warn in loop
             if self.api.usage.context_pct >= 80.0 and not self.warning_sent:
@@ -317,7 +328,7 @@ class LLMChat:
                     logger.error(f"Error generating prompt: {e}")
                     raise e
 
-                state.ui_messages.post(f"[dim]warning - {self.api.usage.summary()}[dim]", kind="rule")
+                state.ui_messages.post(f"[dim]warning - {self.api.usage.summary()}[/dim]", kind="rule")
                 with state._state_lock:
                     self.messages.append({"role": "system", "content": warning})
                 self.warning_sent = True

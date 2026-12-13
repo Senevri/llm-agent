@@ -46,6 +46,13 @@ class LazyInitBackend():
         self.type = self.api.type
         return self.api._get_endpoint()
 
+    @property
+    def available_models(self):
+        if self.api:
+            return self.api.available_models
+        return []
+
+
 class TaskRouter:
     def __init__(
         self,
@@ -93,7 +100,11 @@ class TaskRouter:
 
     def _discover_task_model(self):
         for backend_name in self.task_default_models["backends"]:
-            models = self.available_models.get(backend_name, [])
+            if self.api:
+                models = self.api.available_models.get(backend_name, [])
+            else:
+                logger.warning("Tried to call taskrouter without api")
+                models = []
 
             for pattern in self.task_default_models["models"]:
                 match = next(

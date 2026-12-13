@@ -821,7 +821,12 @@ class LLMRepl:
         if not self.worker:
             logger.warning("No profileworker!")
             return
-        user_input = "\n".join(f"{u.role}:{u.content}" for u in self.worker.profile_update)
+        user_input = ""
+        for u in self.worker.profile_update:
+            if isinstance(u, str):
+                user_input += u + "\n"
+            else:
+                user_input += f"{u.role}:{u.content}\n"
         # Let's not enqueue an empty update
         if not user_input.strip():
             return
