@@ -439,6 +439,7 @@ def tools_command(repl, *args, **kwargs):
     if sub == "reload":
         repl.skills_manager.discover_skills()
         repl.tool_registry = repl.create_tool_registry(repl)
+        repl.tool_schemas = repl.tool_registry.get_all_schemas()
         repl.ui_messages.post("[yellow]Tools reloaded.[/yellow]")
         return
 
@@ -533,6 +534,8 @@ def tools_command(repl, *args, **kwargs):
 
 def load_command(repl, *args, **kwargs):
     """Loads a file to message queue"""
+    if not args:
+        return "No filename given!"
     fname = args[0].strip()
     contents = _read_file(fname)
     if not contents:

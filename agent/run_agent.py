@@ -363,7 +363,8 @@ class LLMAgent:
                     tool_choice=tool_choice
 
                 )
-                api.usage.record(response.usage, turn=len(messages))
+                api.usage.record(response.usage, turn=len(messages),
+                                 messages=messages)
                 logger.info(f"usage: {api.usage.summary()}")
             except KeyboardInterrupt:
                 clarification = input("User: > ")

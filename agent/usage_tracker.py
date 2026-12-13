@@ -22,7 +22,7 @@ try:
     import tiktoken
     encoding = tiktoken.get_encoding("cl100k_base") # or your model's encoding
     def estimate_tokens(messages: list) -> int:
-        return sum(len(encoding.encode(str(m))) for m in messages)
+        return sum(len(encoding.encode(json.dumps(m, default=str))) for m in messages)
 except ImportError:
     logger.warning("Could not import tiktoken. Using len(str(m)) as a fallback.")
     def estimate_tokens(messages: list) -> int:
