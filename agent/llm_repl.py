@@ -324,6 +324,19 @@ class LLMRepl:
             _active_repls += 1
 
     @property
+    def compressor(self):
+        if not self._compressor:
+            self._compressor = Compressor(
+                self.api,  # <-- active chat backend (tracks usage & chat context_limit)
+                self.max_context_messages,
+                compress_threshold=float(TRIM_PCT),
+            )
+        else:
+            # Keep in sync if /backend or load_config swaps self.api
+            self._compressor.api = self.api
+        return self._compressor
+
+    @property
     def agent_active(self):
         return self.chat.agent_active
 
@@ -638,7 +651,13 @@ class LLMRepl:
             anchor = len(snapshot)
 
         compressor = self.compressor
-        plan = compressor.plan(snapshot, force=force)
+        plan = compressor.plan(
+            snapshot,
+            usage_pct=getattr(self.api.usage, "context_pct", 0.0) or 0.0,
+            chat_context_limit=self.api.context_limit or 8192,
+            chat_backend=getattr(self.api, "backend", ""),
+            force=force,
+        )
         if plan.reason == "none" or not plan.compress:
             logger.debug("Trim: no action (%s)", plan.reason)
             return
@@ -1019,6 +1038,13 @@ class LLMRepl:
                     self.ui_messages.post(result)
                 return (True, result)
             return (False, None)
+
+        if user_input.startswith("!"):
+            try:
+                result = self.cmd_dispatcher.dispatch("shell", [user_input.lstrip("!")], {})
+                return True, result
+            except:
+                return False, user_input
 
         if user_input.startswith("/"):
             command, args, params, errors = parse_command(user_input) # type: ignore

@@ -96,7 +96,7 @@ class PromptGenerator:
     def _get_prompt_parts(self, profile):
         assert isinstance(profile, dict)
 
-        snippets = profile.get("snippets", [])
+        snippets = list(profile.get("snippets", []))
         patches = self._get_platform_patches(self.platform)
         logger.debug("platform patches: %s, snippets: %s", patches, snippets)
         if patches:
