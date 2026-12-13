@@ -1159,6 +1159,7 @@ class LLMRepl:
                             # logger.warning(user_input)
                             if user_input in ["keyboard_interrupt", "stop", "quit"]:
                                 self._draw_end_rule()
+                                self.current_bg_task.stop() # Don't care
                                 raise KeyboardInterrupt("Interrupted by User")
 
                         messages = self.user_messages
