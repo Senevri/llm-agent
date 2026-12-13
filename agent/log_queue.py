@@ -35,9 +35,20 @@ class LogQueueListener(threading.Thread):
             pass
 
     def run(self):
-        while not self._stop_event.is_set():
+        while True:
             try:
                 record = self.log_queue.get(timeout=1.0)
+            except queue.Empty:
+                if self._stop_event.is_set():
+                    break
+                continue
+            except Exception as e:
+                sys.stderr.write(f"LogQueueListener error: {e}\n")
+                if self._stop_event.is_set():
+                    break
+                continue
+
+            try:
                 if record is None:
                     break
                 try:
@@ -46,8 +57,5 @@ class LogQueueListener(threading.Thread):
                     msg = f"<format error: {e}> {record.getMessage()}"
                 sys.stderr.write(msg if msg.endswith("\n") else msg + "\n")
                 sys.stderr.flush()
+            finally:
                 self.log_queue.task_done()
-            except queue.Empty:
-                continue
-            except Exception as e:
-                sys.stderr.write(f"LogQueueListener error: {e}\n")

@@ -29,13 +29,13 @@ class Compressor:
     def __init__(self, compress_api,
                  max_context_messages: int = 10,
                  compress_threshold=60,
-                 emergency_threshold=85):
+                 emergency_threshold=85, push_output=None):
         self.api = compress_api  # Only used for summarizer's own context_limit & backend name
         self.compress_threshold = compress_threshold
         self.emergency_threshold = emergency_threshold
         self.max_context_messages = max_context_messages
         self.prompt_gen = PromptGenerator(prompts_dir=str(PROMPT_DIR))
-        self.router = TaskRouter()
+        self.router = TaskRouter(push_output=push_output)
 
     def plan(
         self,
