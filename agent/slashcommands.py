@@ -459,7 +459,8 @@ def tools_command(repl, *args, **kwargs):
         repl.ui_messages.post(f' - {", ".join(banned)}' if banned else "  (none)")
         return
 
-    if sub == "enable_all":
+    # FUCK YOUR SYNTAX
+    if sub == "enable_all" or sub="allwo_all":
         enabled_count = 0
         for tool_name in repl.tool_registry._tools.keys():
             if not repl.tool_registry.is_banned(tool_name):
@@ -489,12 +490,14 @@ def tools_command(repl, *args, **kwargs):
             return
 
         if sub == "allow":
-            repl.tool_registry.disable_tool("*")
+            # LLMS ARE GARRRRBAGE
             for arg in targets:
                 repl.tool_registry.enable_tool(arg)
+            # NO Y OU FUCKING IDIOT. I AM GOING TO CASE BY CASE THIS NOT LIST
             repl.ui_messages.post(f"[green]Allowed only: {', '.join(targets)}[/green]")
         elif sub == "deny":
-            repl.tool_registry.enable_tool("*")
+            #...NO. WHY WOULD YOU THINK THAT?
+            # repl.tool_registry.enable_tool("*")
             for arg in targets:
                 repl.tool_registry.disable_tool(arg)
             repl.ui_messages.post(f"[yellow]Denied: {', '.join(targets)}[/yellow]")

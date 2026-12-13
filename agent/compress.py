@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from llm_utils import estimate_tokens
+from llm_utils import estimate_tokens, Message
 from typing import List, Dict, Any, Optional
 from llm_utils import _role, robust_json_extract, normalize_messages, _relative_paths_helper
 import logging
@@ -24,43 +24,47 @@ class TrimPlan:
 PROMPT_DIR = find_prompt_dir()
 
 
+# In compress.py
 class Compressor:
-    def __init__(self, api, max_context_messages: int = 10, compress_threshold=60, emergency_threshold=85):
-        self.api = api
+    def __init__(self, compress_api,
+                 max_context_messages: int = 10,
+                 compress_threshold=60,
+                 emergency_threshold=85):
+        self.api = compress_api  # Only used for summarizer's own context_limit & backend name
         self.compress_threshold = compress_threshold
         self.emergency_threshold = emergency_threshold
         self.max_context_messages = max_context_messages
         self.prompt_gen = PromptGenerator(prompts_dir=str(PROMPT_DIR))
         self.router = TaskRouter()
 
-
-    def plan(self, messages, force=False) -> TrimPlan:
-        usage_pct = getattr(self.api.usage, "context_pct", 0.0) or 0.0
-        limit = self.api.context_limit or 8192
-        messages = normalize_messages(messages, self.api.backend)
+    def plan(
+        self,
+        messages: List[Dict[str, Any]],
+        *,
+        usage_pct: float,
+        chat_context_limit: int,
+        chat_backend: str = "",
+        force: bool = False,
+    ) -> TrimPlan:
+        limit = chat_context_limit or 8192
+        messages = normalize_messages(messages, chat_backend)
 
         if not force and usage_pct < self.compress_threshold:
             return TrimPlan(keep=list(messages), compress=[], reason="none")
         if not messages:
             return TrimPlan(keep=[], compress=[], reason="none")
 
-        logger.info(
-            "Compressor.plan: usage_pct=%s, limit=%s, messages=%s",
-            usage_pct, limit, len(messages)
-        )
-
-        if force: # STOP PLAYING AROUND
+        if force:
             keep = messages[:2]
             compress = messages[2:]
         else:
+            budget = int(limit * (self.compress_threshold / 100) * 0.75)
             split = self._safe_split(
                 messages,
                 want_keep_count=max(self.max_context_messages - 1, 3),
-                budget=limit * 2 // 3,
+                budget=budget,
             )
-
             compress, keep = list(messages[:split]), list(messages[split:])
-
             if not compress:
                 return TrimPlan(keep=keep, compress=[], reason="none")
 
@@ -277,18 +281,25 @@ class Compressor:
         if num_batches > 1:
             logger.info("Compressing batch %d/%d with %d sections", current_batch + 1, num_batches, len(sections))
             if current_batch < num_batches - 1:
-                content=self.prompt_gen.generate_prompt("message_compression_batch")
-                content = content.replace("{current_batch}", str(current_batch + 1))
-                content = content.replace("{num_batches}", str(num_batches))
+                content=self.prompt_gen.generate_prompt(
+                    "message_compression_batch",
+                    current_batch = str(current_batch +1),
+                    num_batches=str(num_batches))
+
             else:
                 content = self.prompt_gen.generate_prompt("message_compression")
         else:
             content = self.prompt_gen.generate_prompt("message_compression")
         content = content.replace("{max_tokens}", str(max_compressed_tokens))
+        user_prompt = self.prompt_gen.generate_prompt(
+            "userpr",
+            {"snippets": ["user_handover"]},
+            sections="\n\n".join(s for s in sections if s),
+        )
         task_message = [
-            {"role": "system",
-             "content": content},
-            {"role": "user", "content": "\n\n".join(sections)}]
+            Message("system", content).to_dict(),
+            Message("user", user_prompt).to_dict()
+        ]
 
         # ai_compress(): actually bound the response
         response = self.router.create(
@@ -324,7 +335,12 @@ class Compressor:
 
 
     def _format_for_compression(self, msg: dict) -> str:
+        # In Compressor.summarize() or _format_for_compression()
         role = msg.get("role", "unknown")
+        content = msg.get("content") or ""
+        if role == "system" and content.startswith("[Disabled tools]:"):
+            return ""  # Don't let the summarizer obey tool-enable instructions!
+
         if role == "tool":
             return (f"[TOOL RESULT: {msg.get('name', 'unknown')} "
                     f"(ID: {msg.get('tool_call_id')})]\n{msg.get('content') or ''}")

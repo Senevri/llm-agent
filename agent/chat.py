@@ -24,7 +24,7 @@ logging.getLogger("httpx2").setLevel(logging.WARNING)
 logging.getLogger("httpcore").setLevel(logging.WARNING)
 logging.getLogger("requests").setLevel(logging.WARNING)
 logging.getLogger("openai").setLevel(logging.WARNING)
-
+from pathlib import Path
 
 from pprint import pformat
 
@@ -88,7 +88,8 @@ class LLMChat:
         # Let's mark that the message was sent
         # self._draw_end_rule(True)
         use_bytes = self.check_all_context_use(self.state)
-        state.ui_messages.post(f"\n[dim]Thinking...   ({use_bytes} bytes, {estimate_tokens(self.messages)} tokens)[/dim]")
+        state.ui_messages.post(
+            f"\n[dim]Thinking...   ({use_bytes} bytes, {estimate_tokens(self.messages)} tokens)[/dim]")
         if self.status == "stop":
             state.current_bg_task.stop()
             state.ui_messages.post(f"[orange]Stopped[/orange]")
@@ -101,6 +102,12 @@ class LLMChat:
             with state._jobs_lock:
                 job_updates = state.collect_job_updates()
                 if job_updates != "Updates from background processes:\n":
+                    # basic guard.
+                    if len(job_updates) > state.api.context_limit:
+                        Path("job_updates.dump.txt").resolve().write_text(
+                            job_updates, encoding="utf-8", errors="replace")
+                        job_updates = ("Job updates too long, truncated, full output dumped to job_updates.dump.txt: "
+                                       + job_updates[-2000])
                     current_messages.append(Message("system", job_updates).to_dict())
 
             # json.dumps(self.tool_schemas) # defensive validation
@@ -129,12 +136,12 @@ class LLMChat:
                 tools=state.tool_schemas or [],
                 tool_choice="auto")
 
-            # P1: record usage on EVERY completion (was tool-call-turn only).
-            # No streaming on the REPL path, so response.usage is always
-            # present; previously it was discarded whenever no tool fired.
-            self.api.usage.record(response.usage,
-                                  turn=len(self.messages),
-                                  messages=current_messages)
+            self.api.usage.record(
+                response.usage,
+                turn=len(self.messages),
+                messages=current_messages,
+            )
+            # Do NOT call refresh_estimate(current_messages) here — record() already has ground truth
             state.ui_messages.post(f"[dim]{self.api.usage.summary()}[/dim]")
 
             msg = response.choices[0].message
@@ -256,23 +263,25 @@ class LLMChat:
 
     def send_message(self, state):
 
-
         with state._state_lock:
             if state.status == "stop":
                 return "stopped"
-            if self.api.usage.last_prompt_tokens >= self.api.context_limit * TRIM_PCT/100:
-                self.needs_trim = True
+            # Ground truth = the list we are about to send, measured NOW.
+            # (last_prompt_tokens can be one bloated tool-chain behind.)
 
             if state.worker:
                 state.worker.profile_update = []
-
-        if self.needs_trim:
-            self.trim_context()
 
         start_time = time.time()
         self.warning_sent = False
 
         while isinstance(state.loop_task, SimpleLoopTask) or self.agent_active:
+            with state._state_lock:
+                self.api.usage.refresh_estimate(self.messages)
+                if self.api.usage.last_prompt_tokens >= self.api.context_limit * TRIM_PCT/100:
+                    self.needs_trim = True
+            if self.needs_trim:
+                self.trim_context()
             if state.loop_task and not self.agent_active:
                 next_input = state.loop_task.get_next_input() # KISS and stable
                 if self.status=="stop":
