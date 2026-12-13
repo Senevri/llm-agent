@@ -460,7 +460,7 @@ def tools_command(repl, *args, **kwargs):
         return
 
     # FUCK YOUR SYNTAX
-    if sub == "enable_all" or sub="allwo_all":
+    if sub in ("enable_all","allow_all"):
         enabled_count = 0
         for tool_name in repl.tool_registry._tools.keys():
             if not repl.tool_registry.is_banned(tool_name):

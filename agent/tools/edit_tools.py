@@ -668,11 +668,13 @@ def tool_implementations() -> dict:
         if path is None or path == "":
             path = None  # let save() use the stored path
 
+        return mem.save(path)
+
         _path = Path(mem.path)
         _path = _path.with_name(_backup_path(_path))
         if _path.is_file():
             _path.unlink(True) # TRUE SHOULD HAVE HANDLED THIS
-        return mem.save(path)
+
 
     def _diff_file() -> str:
         mem = OPEN_BUFFERS.get("_current")

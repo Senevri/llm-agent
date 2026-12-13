@@ -137,6 +137,7 @@ def _future_n_t_o_d(messages) -> list[dict]:
 def normalize_messages( messages, provider):
     normalized = []
 
+    hordeflag = True
     for i, message in enumerate(messages):
         try:
             msg = dict(message)
@@ -148,8 +149,9 @@ def normalize_messages( messages, provider):
             # continue # NOTE! THis might be super very unsafe
 
         # FIXME: backend specific prompts ok, but responsibility where?
-        if provider=="aihorde":
+        if provider=="aihorde" and hordeflag:
             messages[0]["content"] += "\nWhen writing files, write no more than 20 lines at a time, and save often"
+            hordeflag = False
 
         extra_keys = ["reasoning_content"] if provider not in ["mistral"] else []
         msg = _normalize_message_to_openai_dict(msg, extra_keys)

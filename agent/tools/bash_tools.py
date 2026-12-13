@@ -83,13 +83,13 @@ def run_shell(command: str, executable: str | None = None, cwd: Path = Path.cwd(
     name = Path(executable).name.lower()
 
     if name in ("bash", "bash.exe"):
-        return _run_bash(command, cwd=cwd, executable=executable, F_U_LLM=False)
+        return _run_bash(command, cwd=cwd, executable=executable, F_U_LLM=F_U_LLM)
 
     return run_command(
         command,
         cwd=cwd,
         executable=executable,
-        F_U_LLM=False
+        F_U_LLM=F_U_LLM
     )
 
 def run_cmd(command: str, executable=EXECUTABLE, cwd=Path.cwd()) -> str:
