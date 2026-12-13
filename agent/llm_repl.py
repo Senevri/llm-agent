@@ -329,7 +329,7 @@ class LLMRepl:
             self._compressor = Compressor(
                 self.api,  # <-- active chat backend (tracks usage & chat context_limit)
                 self.max_context_messages,
-                compress_threshold=float(TRIM_PCT),
+                compress_threshold=round(TRIM_PCT),
             )
         else:
             # Keep in sync if /backend or load_config swaps self.api
@@ -364,15 +364,15 @@ class LLMRepl:
     def api(self, api):
         self.chat.api = api
 
-    @property
-    def compressor(self):
-        if not self._compressor:
-            self._compressor = Compressor(
-            self.taskrouter.get_task_backend("compress"),
-            self.max_context_messages
-            )
+    # @property
+    # def compressor(self):
+    #     if not self._compressor:
+    #         self._compressor = Compressor(
+    #         self.taskrouter.get_task_backend("compress"),
+    #         self.max_context_messages
+    #         )
 
-        return self._compressor
+    #     return self._compressor
 
 
     def _init(
@@ -1041,7 +1041,7 @@ class LLMRepl:
 
         if user_input.startswith("!"):
             try:
-                result = self.cmd_dispatcher.dispatch("shell", [user_input.lstrip("!")], {})
+                result = self.cmd_dispatcher.dispatch("shell", [user_input[1:]], {})
                 return True, result
             except:
                 return False, user_input

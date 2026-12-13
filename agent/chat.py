@@ -103,11 +103,11 @@ class LLMChat:
                 job_updates = state.collect_job_updates()
                 if job_updates != "Updates from background processes:\n":
                     # basic guard.
-                    if len(job_updates) > state.api.context_limit:
+                    if estimate_tokens([Message("user", job_updates)]) > state.api.context_limit:
                         Path("job_updates.dump.txt").resolve().write_text(
                             job_updates, encoding="utf-8", errors="replace")
                         job_updates = ("Job updates too long, truncated, full output dumped to job_updates.dump.txt: "
-                                       + job_updates[-2000])
+                                       + job_updates[-2000:])
                     current_messages.append(Message("system", job_updates).to_dict())
 
             # json.dumps(self.tool_schemas) # defensive validation
@@ -253,7 +253,7 @@ class LLMChat:
                     pass # pass to handle_api_error
 
             if isinstance(e, InternalServerError):
-                return f"API Error: {e}"
+                return {"content":f"API Error: {e}", "role":"system"}
             elapsed = time.time() - start_time
             if elapsed > SEND_TIMEOUT:
                 self.agent_active = False
