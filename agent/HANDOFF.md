@@ -8,7 +8,7 @@ Repo root: E:\docker\llm-agent (Windows host; sandboxed via podman compose).
 
 ## How it is launched
 - start-repl.bat  -> runs agent\llm_repl.py with the repo .venv python
-- Headless agent: python agent/run_agent.py --backend <name> [--role agent ...]
+- Headless agent: .venv\Scripts\python.exe agent\run_agent.py --backend <name> [--role agent ...]
 - Sandbox: run.bat / compose.yaml (podman, ./workspace:/workspace, host net)
 
 ## Directory map (repo root = E:\docker\llm-agent)
@@ -52,8 +52,38 @@ Repo root: E:\docker\llm-agent (Windows host; sandboxed via podman compose).
   Backup name single-sourced via _backup_path(path) (:553), used by writer and
   by _save_file graduation-cleanup (:663). An orphan .<name>.bak beside a file
   = work that was never saved; check it before trusting edit_load_file output.
-- Uncommitted edits pending commit: chat.py, chat_helpers.py, compress.py,
-  llm_repl.py, llm_utils.py, prompt_generator.py, tools/edit_tools.py
-  (last commit: db06ec5; HANDOFF edit adds the backup-semantics note above).
+- Uncommitted edits pending commit (re-verified 2026-12-12, HEAD=144605e
+  "bugs"): HANDOFF.md, llm_repl.py, tests/test_agent_logic.py,
+  pyproject.toml. chat.py/compress.py/llm_utils.py/chat_helpers.py/
+  edit_tools.py/prompt_generator.py are now committed.
 - Leave alone: run_gemini_agent.py, ad-hoc test_*.py probes, pipeline_agent_v3.py,
   workspace/ copies.
+## Session 2026-12-12 late — verified state post-crash
+- Env: use repo .venv (uv-managed; no pip module inside — use 'uv add').
+  System python on PATH LACKS json_repair etc.; do not smoke-test with it.
+  Full 17-module import test under .venv: ALL OK (llm_repl boots to banner).
+- usage_tracker split: llm_utils.py now re-exports UsageTracker +
+  estimate_tokens (line ~44); consumers unaffected. llm_taskrouter.py ==
+  git index == .llm_taskrouter.py.bak (byte-identical); .bak is redundant.
+- compress.py:260 Compressor.ktcwf ('Kill ToolCalls With Fire'): strips
+  role=tool msgs + tool_calls keys, keeps content/reasoning msgs. Necessary
+  (dangling tool_call_id refs after history slicing) but currently has 0
+  callers; rough edges: silently drops content-less pure-tool assistant
+  msgs → no action trace for summarizer.
+- tiktoken missing in .venv too -> estimate tokens fallback len(str(m))
+  (~4x overcount) — suspect in trim-triggering; light trim reportedly
+  refuses to trigger, forced trim = full nuke.
+
+## Backup audit (2026-12-12, this session)
+- Only two hidden `.*.py.bak` existed in the repo: agent/.llm_taskrouter.py.bak
+  and agent/.compress.py.bak. Both were orphans of ALREADY-SAVED work, and
+  both have been deleted:
+  * .llm_taskrouter.py.bak — md5-identical to llm_taskrouter.py (redundant).
+  * .compress.py.bak — diff vs compress.py was cosmetic only: bak carried a
+    stale `"below-threshold"` entry in the TrimPlan.reason comment at :21 that
+    no code path emits (plan() returns "none" at the threshold gate), plus a
+    trailing newline the disk file lacked. No lost bugfixes.
+- Consequence: compress.py trailing-newline fix deemed not worth a dirty diff;
+  left as-is at HEAD state. git prints LF->CRLF warnings on the dirty files;
+  an untracked .gitattributes exists at repo root, presumed intended fix —
+  track it in the next commit if the normalization churn is acceptable.
