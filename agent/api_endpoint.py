@@ -549,6 +549,9 @@ class MistralApiEndpoint(APIEndpoint):
         logger.info(f"Mistral model resolved to: {self.model}")
         return OpenAI(base_url=self.base_url, api_key=self.api_key), self.model
 
+    def _discover_ctx(self) -> int:
+        return discover_context_window(self.base_url, self.model, self.ctx_size, backend="mistral")
+
 # --- AI HORDE ---
 # from llm_utils import Message
 
