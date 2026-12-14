@@ -753,10 +753,10 @@ class LLMRepl:
             max_tokens=max_tokens,
         )
 
-    def _execute_tools(self, tool_calls: List[Any]) -> List[ToolCallResult]:
-        # Shim: body moved to chat_helpers.ToolRunner.execute_tools
-        # (Steps 2-4 extraction, 2026-12-02; verbatim backup in methods_backup.py)
-        return self._tool_runner.execute_tools(tool_calls)
+    # def _execute_tools(self, tool_calls: List[Any]) -> List[ToolCallResult]:
+    #     # Shim: body moved to chat_helpers.ToolRunner.execute_tools
+    #     # (Steps 2-4 extraction, 2026-12-02; verbatim backup in methods_backup.py)
+    #     return self._tool_runner.execute_tools(tool_calls)
 
 
     # (dev_get_tool_results removed 2026-12-02: dead code; see methods_backup.py)
@@ -768,6 +768,8 @@ class LLMRepl:
             if isinstance(user_input, str):
             #self.messages.append(Message("user", user_input).to_dict())
                 self.input_queue.put(Message("user", user_input))
+            elif isinstance(user_input, Message) and user_input.content:
+                self.input_queue.put(user_input)
             else:
                 self.input_queue.put(user_input)
         if self._status == "stop":
@@ -946,7 +948,9 @@ class LLMRepl:
             self.ui_messages.post(f'[dim][i]"{"\n".join([f"{k}:{v.content}" for k,v in next_inputs.items()])}"[/i][/dim]')
 
             for m in next_inputs.values():
-                if not self.current_bg_task:
+                if not m.content:
+                    logger.warn(f"Message without content: {m}")
+                if not self.current_bg_task and m.content:
                     self._start_background_send(m)
             return
         except queue.Empty:
