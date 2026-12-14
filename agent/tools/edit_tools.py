@@ -415,16 +415,6 @@ def _check_ast(node: ast.AST) -> None:
 OPEN_BUFFERS: dict = {}
 
 TOOL_SCHEMAS = {
-    "load_file": {
-        "name": "load_file",
-        "description": (
-            "Load a file from disk into in-memory storage. "
-            "All subsequent edits happen in RAM until `save_file` is called."
-        ),
-        "parameters": {
-            "path": {"type": "string", "description": "Absolute or relative path to the file."},
-        },
-    },
     "create_file": {
         "name": "create_file",
         "description": (
@@ -573,8 +563,19 @@ def _save_backup(mem):
 def tool_implementations() -> dict:
     """ !!!! FFFFFF """
 
-    def _load_file(path: str) -> str:
-        mem = InMemoryFile.load(path)
+    def _open_file(path: str) -> str:
+        """Load a file from disk into in-memory storage.
+        All subsequent edits happen in RAM until `save_file` is called.
+
+        Args:
+            path (string): Absolute or relative path to the file.
+        """
+
+        mem = OPEN_BUFFERS.get(str(Path(path).resolve()))
+        if mem is None:
+            mem = InMemoryFile.load(path)
+            OPEN_BUFFERS[mem.path] = mem
+
         OPEN_BUFFERS["_current"] = mem
         warn = ""
         _p = Path(mem.path).resolve()
@@ -588,16 +589,39 @@ def tool_implementations() -> dict:
         return f"[edit_tools] Loaded {mem.path} ({mem.line_count()} lines){warn}"
 
     def _create_file(path: str, content: str | None = None) -> str:
-        mem = InMemoryFile.create(path)
+        out_msg = f"[edit_tools] Created empty file at {path}"
+        mem = OPEN_BUFFERS.get(str(Path(path).resolve()))
+        if mem is None:
+            mem = InMemoryFile.create(path)
+            OPEN_BUFFERS[mem.path] = mem
+        else:
+            out_msg = f"[edit_tools] File {mem.path} already open in memory"
+
         OPEN_BUFFERS["_current"] = mem
         if content:
             mem.append(content)
-        return f"[edit_tools] Created empty file at {path}"
+        return out_msg
+
+    def _list_open_files() -> str:
+        """List opened files"""
+        if not OPEN_BUFFERS:
+            return "[edit_tools] No files open."
+
+        lines = []
+        for key, mem in OPEN_BUFFERS.items():
+            current = " (active)" if key == "_current" else ""
+            dirty = " *" if mem.is_dirty() else ""
+            lines.append(
+                f"{mem.path}{current}{dirty} "
+                f"({mem.line_count()} lines)"
+            )
+
+        return "\n".join(lines)
 
     def _read_all_lines() -> str:
         mem = OPEN_BUFFERS.get("_current")
         if not mem:
-            return "[edit_tools] No file loaded. Use `load_file` or `create_file` first."
+            return "[edit_tools] No file loaded. Use `open_file` or `create_file` first."
         return mem.read_all() or "[edit_tools] File is empty."
 
     def _read_line_range(start: int, end: int | None = None) -> str:
@@ -699,8 +723,9 @@ def tool_implementations() -> dict:
 
     # Map names to implementations
     tool_impls = {
-        "load_file": _load_file,
+        "open_file": _open_file,
         "create_file": _create_file,
+        "list_open_files": _list_open_files,
         "read_all_lines": _read_all_lines,
         "read_line_range": _read_line_range,
         "read_around_pattern": _read_around_pattern,
@@ -730,8 +755,18 @@ EDIT_TOOL_DEFINITIONS = [
         "function": {**spec, "name": f"edit_{name}"}}
     for name, spec in TOOL_SCHEMAS.items()
 ]
+tool_impls = tool_implementations()
 
-EDIT_TOOL_MAP = {f"edit_{name}": impl for name, impl in tool_implementations().items()}
+EDIT_TOOL_MAP = {f"edit_{name}": impl for name, impl in tool_impls.items()}
+
+# Using jinja creator
+from tools.jinja_tool_creator import create_jinja_tool_definition
+
+for key in tool_impls:
+    if key not in TOOL_SCHEMAS.keys():
+        EDIT_TOOL_DEFINITIONS.append(
+            create_jinja_tool_definition(tool_impls[key], f"edit_{key}")
+            )
 
 
 
