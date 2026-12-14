@@ -20,5 +20,11 @@ dependencies = [
     "requests>=2.34.2",
     "rich>=15.0.0",
     "setuptools",
+    "tiktoken>=0.14.0",
     "trafilatura>=2.4.0",
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["agent/tests"]
+norecursedirs = ["agent/tests/superseded"]
+timeout = 30

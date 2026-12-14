@@ -19,11 +19,6 @@ Do not:
 - Convert tentative priorities into agreed decisions.
 - Discard uncertainty when shortening a statement.
 
-Prefer compact labels or prefixes where appropriate, e.g.:
-
-`FACT: WordGoblin uses n-gram models.`
-`INTENT: Improve verbatim phrase retrieval.`
-`PROPOSAL: Add POS-based coherence filtering.`
-`UNKNOWN: Whether the cache normalizes phrases.`
+Prefer compact labels or prefixes where appropriate.
 
 Prioritize preserving the distinction between what the user said, what was verified, and what the assistant suggested.
