@@ -5,4 +5,4 @@ if SOURCE_PATH not in map(Path, sys.path):
     sys.path.append(str(SOURCE_PATH))
 
 from memory.simple_persist import SimpleMemory, Memory
-from tags import Tag, TagUtility 
+from memory.tags import Tag, TagUtility 
