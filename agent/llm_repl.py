@@ -443,17 +443,11 @@ class LLMRepl:
             self.messages: List[Dict[str, Any]] = [{"role": "system", "content": self.system_prompt}]
 
         self.profile_queue = queue.Queue()
-        self.worker = ProfileWorker(self, self.profile_queue, time_threshold=10)
-
-
-        self.worker.start()
-
-        logger.info(
-            "Registered %d tools: %s",
-            len(self.tool_schemas),
-            self.tool_registry.list_tools(),
-        )
-        logger.info("Discovered skills: %s", ", ".join(self.skills_manager.catalog.keys()))
+        if self.config.get("use_profile", True):
+            self.worker = ProfileWorker(self, self.profile_queue, time_threshold=10)
+            self.worker.start()
+        else:
+            self.worker = None
         logger.set_console_level("WARNING")
 
         atexit.register(self.shutdown)
@@ -526,8 +520,11 @@ class LLMRepl:
     def _check_profile_worker_health(self):
         if not self.worker.is_alive():
             logger.error("Profile worker thread is DEAD! Restarting...")
-            self.worker = ProfileWorker(self, self.profile_queue, time_threshold=10)
-            self.worker.start()
+            if self.config.get("use_profile", True):
+                self.worker = ProfileWorker(self, self.profile_queue, time_threshold=10)
+                self.worker.start()
+            else:
+                self.worker = None
 
         queue_size = self.profile_queue.qsize()
         if queue_size > 10:

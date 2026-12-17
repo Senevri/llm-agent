@@ -15,13 +15,14 @@ logger.setLevel(logging.WARNING)
 class ProfileWorker(threading.Thread):
     """Background worker that consumes profiling tasks and updates the user profile."""
 
-    def __init__(self, repl, q: queue.Queue, batch_size: int = 3, time_threshold: float = 0.5):
+    def __init__(self, repl, q: queue.Queue, batch_size: int = 3, time_threshold: float = 0.5, enabled: bool = True):
         super().__init__(daemon=True, name="ProfileWorker")
         self.repl = repl
         self.profile_manager = repl.profile_manager
         self.queue = q
         self.batch_size = batch_size
         self.time_threshold = time_threshold
+        self.enabled = enabled
         self._stop_event = threading.Event()
         self.batch: List[ContextSnapshot] = []
         self.api=None
@@ -41,6 +42,8 @@ class ProfileWorker(threading.Thread):
     def run(self) -> None:
         logger.info("ProfileWorker thread started.")
         while not self._stop_event.is_set():
+            if not self.enabled:
+                continue
             try:
                 snapshot = self.queue.get(timeout=1.0)
                 if snapshot is None:

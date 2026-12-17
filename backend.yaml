@@ -42,7 +42,7 @@ backends:
     ctx_size: auto
     rate_limits:
       tokens_per_minute: 100000
-      requests_per_second: 1
+      requests_per_second: 3
 
   - name: mistral
     type: mistral
