@@ -392,6 +392,10 @@ class LLMRepl:
         self.config["backend"] = os.getenv("LLM_REPL_BACKEND", repl_be)
         self.config["port"] = port
 
+        # Tool output UI control
+        self.config["tool_output_lines"] = os.getenv("LLM_TOOL_OUTPUT_LINES")
+
+
         try:
             # Note: llm_repl mutates self.api, self.client,
             # and self.model based on the loaded config.

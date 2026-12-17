@@ -185,6 +185,9 @@ class ToolRunner:
                 logger.info("Executing tool %s with %s", name, preview)
                 logger.debug("full args: %s", args)
 
+                tool_output_lines = self.state.config.get("tool_output_lines")
+                if tool_output_lines is not None and len(preview) > tool_output_lines:
+                    preview = preview[:tool_output_lines] + "..."
                 self.ui_post(f"  [blue]tool:[/blue] {name}({preview})")
                 # result = tr.execute(name, **args)
                 backgroundproc:BackgroundProcess = run_in_background(tr.execute)(name, **args)
@@ -198,6 +201,12 @@ class ToolRunner:
                     result = "Error: tool returned no result (None)."
 
                 content = self._parse_content(result)
+                # Limit tool output lines if configured
+                tool_output_lines = self.state.config.get("tool_output_lines")
+                if tool_output_lines is not None:
+                    lines = content.split("\n")
+                    if len(lines) > tool_output_lines:
+                        content = "\n".join(lines[:tool_output_lines]) + "\n..."
                 if len(content) > 160:
                     content = "\n" + content
                 response_str = f"  [green]result:[/green] {content}"
