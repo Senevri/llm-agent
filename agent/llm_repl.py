@@ -894,7 +894,8 @@ class LLMRepl:
                 break
             if isinstance(item, Message):
                 if item.send_time is None or item.send_time <= now:
-                    parts.append(item)
+                    if item.content:
+                        parts.append(item)
                 else:
                     deferred.append(item)
         for item in deferred:
@@ -1038,7 +1039,8 @@ class LLMRepl:
                 user_input = input(input_prompt).strip()
             # Normalize
             #user_input = user_input.encode("utf-8", errors="replace").decode("utf-8")
-            self.user_messages.append(user_input)
+            if user_input:
+                self.user_messages.append(user_input)
         except EOFError:
             return None
         except KeyboardInterrupt:
@@ -1281,7 +1283,8 @@ class LLMRepl:
                             user_input = ""
                         else:
                             # Getting false positive here
-                            self.pending_user_inputs.put(user_input)
+                            if user_input:
+                                self.pending_user_inputs.put(user_input)
                             user_input = ""
                             console.print("[dim]Queued input; assistant is still processing.[/dim]")
                     except EOFError:

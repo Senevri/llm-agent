@@ -14,6 +14,8 @@ from chat_helpers import request_chat_completion, ToolRunner, MAX_CONTEXT_MESSAG
 from llm_utils import Message, estimate_tokens, size_bytes, _role
 from loop_task import SimpleLoopTask
 
+from memory import SimpleMemory, Memory
+
 import logging
 from custom_logger import setup_logging
 
@@ -55,6 +57,7 @@ class LLMChat:
         self._tool_runner = ToolRunner(state, state.ui_messages.post)
         self.needs_trim = False
         self.warning_sent = False
+        self.memories = SimpleMemory(state)
 
     @property
     def messages(self):
@@ -79,6 +82,15 @@ class LLMChat:
         prompt_bytes = len(self.system_prompt.encode("utf-8"))
         total_bytes = messages_bytes + profile_bytes + prompt_bytes
         return total_bytes
+
+    def _process_memories(self, messages: list):
+        out_msg = []
+        for message in messages:
+            out_msg.append(message)
+        # Implementation... tbd
+
+        return out_msg or messages # Fallback
+
 
     def _run_send_message(self, state, start_time=time.time()):
         current_messages = list(self.messages)
@@ -130,6 +142,10 @@ class LLMChat:
                 if state.worker:
                     state.worker.profile_update.append(next_input)
 
+
+            ## --- Memory check and insertion ----------------------------------
+
+            current_messages = self._process_memories(current_messages)
 
             self.agent_active = True
 
