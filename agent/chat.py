@@ -242,7 +242,6 @@ class LLMChat:
 
             state._enqueue_profile_snapshot(content)
             self.agent_active = False
-<<<<<<< HEAD
             return self.messages[-1].get("content")
             #return self.messages[-1]
         except KeyboardInterrupt:
@@ -286,6 +285,8 @@ class LLMChat:
             return {"content": f"Fatal API Error: {e}", "role": "system"}
 
     def send_message(self, state):
+
+        logger.debug(f"{self.agent_active=}")
 
         with state._state_lock:
             if state.status == "stop":
@@ -421,3 +422,4 @@ class LLMChat:
         self.api.usage.refresh_estimate(self.messages)
         self.needs_trim = False
         self.warning_sent = False
+

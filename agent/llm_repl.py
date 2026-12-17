@@ -1058,14 +1058,6 @@ class LLMRepl:
 
     def run(self) -> None:
         asyncio.run(self._run())
-    # def run(self) -> None:
-    #     if sys.platform == "win32":
-    #         with asyncio.Runner(
-    #             loop_factory=asyncio.SelectorEventLoop
-    #         ) as runner:
-    #             runner.run(self._run())
-    #     else:
-    #         asyncio.run(self._run())
 
 
     def process_slash_commands(self, user_input) -> Tuple[bool, Any]:
