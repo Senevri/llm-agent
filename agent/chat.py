@@ -14,7 +14,7 @@ from chat_helpers import request_chat_completion, ToolRunner, MAX_CONTEXT_MESSAG
 from llm_utils import Message, estimate_tokens, size_bytes, _role
 from loop_task import SimpleLoopTask
 
-from memory import SimpleMemory, Memory
+from memory import SimpleMemory, Memory, Tag, TagUtility
 
 import logging
 from custom_logger import setup_logging
@@ -84,12 +84,43 @@ class LLMChat:
         return total_bytes
 
     def _process_memories(self, messages: list):
+        util = TagUtility("<mem:") # Default xmllike
         out_msg = []
+        # Implementation... tbd
+        tags=[]
+
+        # Checks for _content_ which should be handy
+        missing = check_missing_memories(messages)       
+        # slow and working first. Find all tags in queue
+        for message in messages:
+            tags += util.parse(message.content)
+        logger.debug(f"Missing memories: {missing}") 
+        logger.debug(f"Found tags: {tags}") 
+        #Tagtypes we care about: remember, forget (for now) 
+        if any(missing):
+            msg = Message("user", "Memories:")
+            for m in missing:
+                # mem:ory. Get it? 
+                mem_tag = util.generate(
+                        "ory", value=m.content, id=m.id
+                        )
+                msg.content += mem_tag
+            out_msg.append(msg)
+            
+        for tag in tags:
+            if tag.name=="remember":
+                # Todo generate id
+                id = tag.kwargs.get("id", "testid")
+                mem = Memory("testid", tag.value)
+                self.memories.create(mem)
+            elif tag.name == "forget":
+                self.memories.forget(tag.id)
+                # Todo: wipe from all message contents
+            
         for message in messages:
             out_msg.append(message)
-        # Implementation... tbd
 
-        return out_msg or messages # Fallback
+        return out_msg.extend(messages) # Fallback
 
 
     def _run_send_message(self, state, start_time=time.time()):
