@@ -127,7 +127,8 @@ class LLMChat:
         for message in messages:
             out_msg.append(message)
 
-        return out_msg.extend(messages) # Fallback
+        out_msg.extend(messages)
+        return out_msg
 
 
     def _run_send_message(self, state, start_time=time.time()):

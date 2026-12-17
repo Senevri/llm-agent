@@ -18,16 +18,19 @@ profile_worker:
 """
 
 class LazyInitBackend():
-    def __init__(self, backend, model:str | list | None):
+    def __init__(self, backend, model:str | list | None = None):
         self._api = None
-        self.name = backend
-        self.model = model
+        self.name = backend or "ollama"
+        self.model = model or "*lfm3*"
         self.type = ""
 
     @property
     def api(self):
         if not self._api:
-            self._api = LLMBackend(self.name)
+            try:
+                self._api = LLMBackend(self.name)
+            except Exception:
+                self._api = None
         return self._api
 
     @property
@@ -77,8 +80,12 @@ class TaskRouter:
                 "*edge*", "*lfm*", "*1b*"],
         }
 
-        self.task_defaults:dict[str, LazyInitBackend | LLMBackend] = {
-            "chat": LazyInitBackend(primary_backend, model = primary_model),
+        # Ensure self.api is always initialized
+        self.api = LazyInitBackend(primary_backend, model=primary_model)
+
+        self.task_defaults: dict[str, LazyInitBackend | LLMBackend] = {
+            "chat": self.api,
+            "profile_worker": LazyInitBackend("ollama", "*lfm3*"),
             "profile_repair": LazyInitBackend("mistral", ["ministral", "codestral"])
         }
 
@@ -105,8 +112,10 @@ class TaskRouter:
 
     def _discover_task_model(self):
         for backend_name in self.task_default_models["backends"]:
-            if self.api:
-                models = self.api.available_models.get(backend_name, [])
+            if self.api and self.api.available_models:
+                models = self.api.available_models.get(backend_name, []) if isinstance(self.api.available_models, dict) else [
+                    m for m in self.api.available_models if fnmatch.fnmatch(m.lower(), backend_name.lower())
+                ]
             else:
                 logger.warning("Tried to call taskrouter without api")
                 models = []
