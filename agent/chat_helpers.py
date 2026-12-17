@@ -90,6 +90,7 @@ def request_chat_completion(
         model=state.model,
         temperature=temperature,
         reasoning_effort=reasoning_effort,
+        messages=normalize_messages(messages, state.backend),
         max_tokens=max_tokens,
     )
     if state.notools or os.getenv("BITNET", "0") == "1":
