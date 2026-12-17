@@ -201,24 +201,11 @@ class LLMChat:
                     self.messages.extend(tool_results)
                 current_messages.extend(tool_results)
 
-                # Emergency trim if needed
-                if self.api.usage.context_pct >= 90.0:
-                    state._trim_context()
-                    state.ui_messages.post(f"[darkred]Emergency Trim - {self.api.usage.summary()}[darkred]", kind="rule")
-                    current_messages.append({"role": "system", "content": "Emergency trim context."})
-                    with self._state_lock:
-                        current_messages = list(self.messages)
-                        current_messages.append({
-                            "role": "system",
-                            "content": "Conversation history compressed. "
-                                    "Continue from the supplied historical summary."
-                        })
-
                 # Loop: call completion again with tool results
-                elapsed = time.time() - start_time
                 # return self._run_send_message(state)  # Recursive call to continue the loop
                 # NO! Bad llm, no cookie. Looping is done by send_message, outside
-                return msg.content or "UNKNOWN"
+
+                return {"start_time": start_time, "content": msg.content or "No result.", "role": msg.role}
 
 
             # Calculate elapsed time
@@ -255,6 +242,7 @@ class LLMChat:
 
             state._enqueue_profile_snapshot(content)
             self.agent_active = False
+<<<<<<< HEAD
             return self.messages[-1].get("content")
             #return self.messages[-1]
         except KeyboardInterrupt:
