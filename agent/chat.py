@@ -194,8 +194,8 @@ class LLMChat:
 
             ## --- Memory check and insertion ----------------------------------
 
-            #current_messages = self._process_memories(current_messages)
-            #assert(current_messages)
+            current_messages = self._process_memories(current_messages)
+            assert(current_messages)
 
             self.agent_active = True
 
