@@ -102,17 +102,24 @@ class LLMChat:
             for m in missing:
                 # mem:ory. Get it? 
                 mem_tag = util.generate(
-                        "ory", value=m.content, id=m.id
+                mem_tag = util.generate(
+                        "remember", value=m.content, id=m.id
+                        )
                         )
                 msg.content += mem_tag
             out_msg.append(msg)
             
         for tag in tags:
-            if tag.name=="remember":
-                # Todo generate id
-                id = tag.kwargs.get("id", "testid")
-                mem = Memory("testid", tag.value)
-                self.memories.create(mem)
+            if tag.name == "remember":
+                # Use tag.args.get("id") since id is stored in args, not kwargs
+                mem_id = tag.args.get("id")
+                # Only create if ID is provided and memory doesn't already exist
+                if mem_id:
+                    # Check if memory with this ID already exists
+                    if not self.memories.check_id_collision(mem_id):
+                        mem = Memory(id=mem_id, content=tag.value)
+                        self.memories.create(mem)
+                # If ID already exists, skip (memory is already stored)
             elif tag.name == "forget":
                 self.memories.forget(tag.id)
                 # Todo: wipe from all message contents

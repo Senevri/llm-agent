@@ -1004,9 +1004,10 @@ class LLMRepl:
 
     def get_input_prompt_prefix(self):
 
-        agent = "👣" if self.agent_active else ""
-        looptask= "🔁" if self.loop_task else ""
-        prefix = f"({agent}{looptask})"
+        #agent = "👣" if self.agent_active else ""
+        #looptask= "🔁" if self.loop_task else ""
+        #prefix = f"({agent}{looptask})"
+        prefix=""
         if len(prefix) == 2: prefix=""
         return f"{prefix}User > "
 
