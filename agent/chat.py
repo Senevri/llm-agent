@@ -242,8 +242,9 @@ class LLMChat:
 
             state._enqueue_profile_snapshot(content)
             self.agent_active = False
-            return self.messages[-1].get("content")
-            #return self.messages[-1]
+
+            #return self.messages[-1].get("content")
+            return self.messages[-1]
         except KeyboardInterrupt:
             raise
         except Exception as e:
