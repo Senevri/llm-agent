@@ -405,6 +405,10 @@ class LLMRepl:
             logger.error(f"Failed to create OpenAI client: {e}")
             self.model = "(unknown)"
 
+        # fallback values
+        t_bke = self.api.name if self.api else None
+        self.taskrouter = TaskRouter(t_bke, self.model)
+
         try:
             self.profile_manager = UserProfileManager(profile_path=self._profile_path)
         except Exception as e:
@@ -433,9 +437,6 @@ class LLMRepl:
         # Tool pipeline collaborator (Steps 2-4 extraction); methods below are shims.
 
 
-        # fallback values
-        t_bke = self.api.name if self.api else None
-        self.taskrouter = TaskRouter(t_bke, self.model)
 
         with self._state_lock:
             self.system_prompt = self._build_system_prompt()

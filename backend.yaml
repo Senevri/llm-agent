@@ -39,7 +39,7 @@ backends:
     type: openrouter
     base_url: https://openrouter.ai/api/v1
     api_key: ${OPENROUTER_API_KEY}
-    ctx_size: 128000
+    ctx_size: auto
     rate_limits:
       tokens_per_minute: 100000
       requests_per_second: 1
