@@ -93,7 +93,11 @@ class LLMChat:
         missing = check_missing_memories(messages)       
         # slow and working first. Find all tags in queue
         for message in messages:
-            tags += util.parse(message.content)
+            if isinstance(message, Message):
+                content = message.content
+            else:
+                content = message.get("content")
+            tags += util.parse(content)
         logger.debug(f"Missing memories: {missing}") 
         logger.debug(f"Found tags: {tags}") 
         #Tagtypes we care about: remember, forget (for now) 
@@ -102,9 +106,7 @@ class LLMChat:
             for m in missing:
                 # mem:ory. Get it? 
                 mem_tag = util.generate(
-                mem_tag = util.generate(
                         "remember", value=m.content, id=m.id
-                        )
                         )
                 msg.content += mem_tag
             out_msg.append(msg)
@@ -123,10 +125,18 @@ class LLMChat:
             elif tag.name == "forget":
                 self.memories.forget(tag.id)
                 # Todo: wipe from all message contents
-            
-        for message in messages:
-            out_msg.append(message)
-
+               # for message in messages:
+               #     # Can still be dict? 
+               #     content = message.get("content", "") if isinstance(message, dict) else message.content
+               #     if tag.id in content: 
+               #         # step 1: render tag to string
+               #         mem_tag = util.generate(
+               #             "remember", value=m.content, id=tag.id
+               #         )
+               #         # step 2:
+               #         message = dict(message)
+               #         message["content"] = message.content.replace(rendered_tag, "")
+                        
         out_msg.extend(messages)
         return out_msg
 
@@ -185,6 +195,7 @@ class LLMChat:
             ## --- Memory check and insertion ----------------------------------
 
             current_messages = self._process_memories(current_messages)
+            assert(current_messages)
 
             self.agent_active = True
 
@@ -393,6 +404,8 @@ class LLMChat:
 
             #Feels wasteful to not return something
             result = self._run_send_message(state, start_time=start_time)
+            # NO  YOU DUMMY. The loop does NOT CONTROL its runtime. rg -inF "agent_active = False"
+            # self.agent_active = False  # Reset agent_active after message send
             if result and result.get("content", "").startswith("API Error"): break
             start_time = result.get("start_time", time.time())
 
