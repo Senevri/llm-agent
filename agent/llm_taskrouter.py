@@ -19,10 +19,16 @@ profile_worker:
 
 class LazyInitBackend():
     def __init__(self, backend, model:str | list | None):
-        self.api = None
+        self._api = None
         self.name = backend
         self.model = model
         self.type = ""
+
+    @property
+    def api(self):
+        if not self._api:
+            self._api = LLMBackend(self.name)
+        return self._api
 
     @property
     def endpoint(self):
@@ -33,9 +39,8 @@ class LazyInitBackend():
         return self.api.get_client()
 
     def _get_endpoint(self):
-        if self.api:
+        if self.api and self.api.endpoint:
             return self.api.endpoint
-        self.api = LLMBackend(self.name)
         if self.model is not None:
             if isinstance(self.model, list):
                 for m in self.model:

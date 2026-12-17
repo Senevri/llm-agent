@@ -225,6 +225,8 @@ def _switch_repl_backend(
     repl.client = client
     repl.model = resolved_model
     repl.backend = backend
+    repl.taskrouter.primary_backend = backend
+    repl.taskrouter.primary_model = resolved_model
 
     return api
 

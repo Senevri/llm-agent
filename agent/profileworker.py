@@ -69,9 +69,9 @@ class ProfileWorker(threading.Thread):
         if not self.batch:
             return
 
-#        logger.warning(f"Batch {self.batch}")
+#       logger.warning(f"Batch {self.batch}")
         latest = self.batch.pop()
-        prompt = []
+        prompt = ""
 
 
         # Safely attempt to load the prompt template
