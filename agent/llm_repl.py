@@ -848,7 +848,7 @@ class LLMRepl:
             self.ui_messages.post("[faded]Profile already consolidated.[/faded]")
             return
         self.prompt_gen.reload_profiles()
-        self._apply_profile_update("", "", prompt_profile="profile_consolidation")
+        self._apply_profile_update("---", "---", prompt_profile="profile_consolidation")
         self.ui_messages.post("[faded]Profile consolidated.[/faded]")
 
 
@@ -1338,27 +1338,46 @@ class LLMRepl:
                     self.shutdown()
                     _stop_log_listener()
 
+    def _apply_profile_update(
+        self,
+        user_input: str,
+        assistant_response: str = "",
+        prompt_profile: str = "profiler",
+    ) -> None:
+        profile_data = self.profile_manager.profile_data
+        prompt = self.prompt_gen.generate_prompt(
+            prompt_profile,
+            profile_json=json.dumps(profile_data, indent=2),
+            user_input=user_input,
+            assistant_response=assistant_response,
+        )
+        self._run_profile_update(prompt, assistant_response)
 
-    def _apply_profile_update(self,
-                              user_input: str, assistant_response: str="", prompt_profile="") -> None:
-        if not (user_input or assistant_response):
-            logger.info("no new profile update")
+
+    def _apply_profile_update_with_prompt(
+        self,
+        prompt: str,
+        user_input: str = "",
+        assistant_response: str = "",
+    ) -> None:
+        inserts = {
+            "profile_json": json.dumps(self.profile_manager.profile_data, indent=2),
+            "user_input": user_input,
+            "assistant_response": assistant_response or "---",
+        }
+        for key, value in inserts.items():
+            prompt = prompt.replace(f"<{key}>", value)
+
+        self._run_profile_update(prompt, assistant_response)
+
+
+    def _run_profile_update(self, prompt, assistant_response) -> None:
+        if not prompt.strip():
+            logger.error("Profile update prompt is empty after substitution!")
             return
+        prompt = prompt
+
         try:
-            profile_data = self.profile_manager.profile_data
-            # Inject all possible placeholders
-            prompt = self.prompt_gen.generate_prompt(
-                prompt_profile,
-                profile_json = json.dumps(profile_data, indent=2),
-                user_input = user_input,
-                assistant_response = assistant_response
-            )
-
-            if not prompt.strip():
-                logger.error("Profile update prompt is empty after substitution!")
-                return
-            prompt = prompt
-
             prompt_size = estimate_tokens([prompt])
             if prompt_size > 1800:
                 split = prompt.split(assistant_response)

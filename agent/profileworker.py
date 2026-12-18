@@ -98,7 +98,7 @@ class ProfileWorker(threading.Thread):
 
         logger.info(f"Sending profile update request for input: {latest.user_input[:50]}...")
 
-        self.repl._apply_profile_update(
+        self.repl._apply_profile_update_with_prompt(
             latest.user_input,
             latest.assistant_response,
             prompt=prompt
