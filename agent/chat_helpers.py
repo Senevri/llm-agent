@@ -197,13 +197,14 @@ class ToolRunner:
                     result = "Error: tool returned no result (None)."
 
                 content = self._parse_content(result)
-                if len(content) > 160:
-                    content = "\n" + content
-                response_str = f"  [green]result:[/green] {content}"
-                panel = Panel(response_str, box = box.SIMPLE_HEAVY,
-                                    border_style="none", padding=(0, 1, 2, 1))
+                if content:
+                    if len(content) > 160:
+                        content = "\n" + content
+                    response_str = f"  [green]result:[/green] {content}"
+                    panel = Panel(response_str, box = box.SIMPLE_HEAVY,
+                                        border_style="none", padding=(0, 1, 2, 1))
 
-                self.ui_post(panel)
+                    self.ui_post(panel)
 
             except Exception as e:
                 logger.exception("Tool %s failed", name)

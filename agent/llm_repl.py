@@ -1232,7 +1232,8 @@ class LLMRepl:
                         if not user_input and not self.agent_active:
                             try:
                                 user_input = self.pending_user_inputs.get_nowait()
-                                console.print("[dim]Processing queued input...[/dim]")
+                                if user_input:
+                                    console.print("[dim]Processing queued input...[/dim]")
                             except queue.Empty:
                                 pass
 

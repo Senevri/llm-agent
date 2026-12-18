@@ -2,6 +2,44 @@
 
 This document captures the key architectural patterns, WIP implementations, and improvement opportunities in the LLM Agent codebase. It serves as a reference for future agentic development and maintenance.
 
+## Documentation Index
+
+| Document | Purpose | Audience |
+|----------|---------|----------|
+| **AGENTS.md** (this file) | Architecture, subsystems, patterns, improvement roadmap | Architects, maintainers |
+| **ONBOARDING.md** | Environment setup, code reading order, testing, common pitfalls | New developers |
+| **README.md** | Project overview, launch commands, CLI reference, quick start | All users |
+| **agent/HANDOFF.md** | Current sprint state, open work, verified call sites, migration status | Architects, maintainers (session context) |
+| **agent/tools/edit_tooling_roadmap.md** | Edit tool design philosophy, operations, safety, priorities | Tool developers |
+| **agent/tools/TRACKING.md** | Tool migration status, migration pattern, testing checklist | Tool developers |
+| **agent/system_prompt.md** | Sandbox environment facts, tool catalog, operating discipline | Agent operators |
+| **agent/memory/README.md** | Memory system status, motivation | Memory system developers |
+
+> **For architectural work:** Start with `agent/HANDOFF.md` for current sprint context, then use this document for subsystem details.
+
+---
+
+## Architecture Decision Records (ADR)
+
+| ADR | Title | Status | Date |
+|-----|-------|--------|------|
+| ADR-001 | Duck-typed state objects over base classes | Accepted | 2026-12-16 |
+| ADR-002 | Dependency injection for UI sinks, loggers, API clients | Accepted | 2026-12-16 |
+| ADR-003 | Thread-safe logging via LogQueueHandler + LogQueueListener | Accepted | 2026-12-16 |
+| ADR-004 | Lazy initialization for backends, compressors, registries | Accepted | 2026-12-16 |
+| ADR-005 | LazyInitBackend for deferred backend initialization | Accepted | 2026-12-16 |
+| ADR-006 | Pattern-based model discovery via fnmatch | Accepted | 2026-12-16 |
+| ADR-007 | YAML config → driver defaults → auto-discovery fallback chain | Accepted | 2026-12-16 |
+| ADR-008 | Dynamic Jinja tool generation from Python signatures | Accepted | 2026-12-16 |
+| ADR-009 | Tool registry with argument coercion, path sandboxing, disable/ban | Accepted | 2026-12-16 |
+| ADR-010 | TrimPlan algorithm preserving tool-call integrity | Accepted | 2026-12-16 |
+| ADR-011 | Segmented compression with fallback chain (primary → mistral → truncate) | Accepted | 2026-12-16 |
+| ADR-012 | Skills discovery via SKILL.md frontmatter scanning | Accepted | 2026-12-16 |
+| ADR-013 | Background processing via run_in_background() + BackgroundProcess | Accepted | 2026-12-16 |
+| ADR-014 | User profile consolidation via LLM in background thread | Accepted | 2026-12-16 |
+
+> **To add an ADR:** Append to this table with the next number. Document the context, decision, and consequences in a separate `docs/adr/ADR-XXX.md` if the decision is complex.
+
 ---
 
 ## 1. Core Architecture Overview
@@ -16,6 +54,9 @@ This document captures the key architectural patterns, WIP implementations, and 
 - **Dependency injection** — UI sinks, loggers, and API clients passed as callables
 - **Thread-safe logging** — `LogQueueHandler` + `LogQueueListener` prevents prompt_toolkit garbling
 - **Lazy initialization** — Backends, compressors, and registries created on first use
+
+### 1.3 Current Sprint Context
+For the current state of work, open tasks, and verified call sites, see **`agent/HANDOFF.md`**. This file is updated each session and should be the first read when resuming architectural work.
 
 ---
 
