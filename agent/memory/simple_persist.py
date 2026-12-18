@@ -1,5 +1,7 @@
 import os
 import sys
+import string
+import random
 from pathlib import Path
 from dataclasses import dataclass, field
 from typing import Any
@@ -16,6 +18,25 @@ from custom_logger import setup_logging
 
 logger = setup_logging("SimplePersist", level="DEBUG")
 
+
+def generate_short_id(length: int = 8) -> str:
+    """Generate a non-colliding short ID of specified length (default: 8 chars).
+    
+    Uses alphanumeric characters to create relatively short but unique IDs.
+    The ID is generated randomly, and the caller should check for collisions
+    using SimpleMemory.check_id_collision() if needed.
+    
+    Args:
+        length: Length of the ID string (default 8, max recommended 12)
+    
+    Returns:
+        A randomly generated short ID string
+    """
+    if length < 1 or length > 32:
+        raise ValueError("ID length must be between 1 and 32")
+    
+    characters = string.ascii_lowercase + string.digits
+    return ''.join(random.choice(characters) for _ in range(length))
 
 
 @dataclass
@@ -64,6 +85,17 @@ class SimpleMemory:
             raw = json.load(f)
         self._memories = [Memory.from_dict(item) for item in raw if isinstance(item, dict)]
 
+    def check_id_collision(self, memory_id: str) -> bool:
+        """Check if a given memory ID already exists in storage.
+        
+        Args:
+            memory_id: The ID to check for collisions
+            
+        Returns:
+            True if the ID already exists (collision), False if it's unique
+        """
+        return any(m.id == memory_id for m in self._memories)
+
     def check_missing_memories(self, messages: list[dict | Message]) -> list[Memory]:
         msgs = [
             m.content if isinstance(m, Message) else m.get("content", "")
@@ -103,3 +135,7 @@ class SimpleMemory:
             return True
 
         return False # Could create memory here
+
+
+# Export for use by other modules
+__all__ = ['Memory', 'SimpleMemory', 'generate_short_id']
