@@ -1471,11 +1471,8 @@ def fast_llm_complete(prompt:str, temperature:float, max_tokens:int) -> str:
 # --- Module-level tool helpers ----------------------------------------------------
 # --- Unified skill/tool registry -----------------------------------------------
 
-def create_tool_registry(repl: LLMRepl) -> ToolRegistry:
-    """Build a per-REPL registry from existing tool definitions and callables."""
-
+def tool_config_to_env(repl: LLMRepl) -> dict | None:
     conf = None
-    # Load allowed paths from environment
     if not os.getenv("ALLOWED_PATHS"):
         # Load from yaml
         conf_path = Path.cwd() / "tool_config.yaml"
@@ -1485,6 +1482,7 @@ def create_tool_registry(repl: LLMRepl) -> ToolRegistry:
             if conf:
                 allowed_paths = list(conf.get("allowed_paths", []))
                 if allowed_paths:
+                    allowed_paths = [str(Path(l).expanduser()) for l in allowed_paths]
                     os.environ["ALLOWED_PATHS"] = ",".join(allowed_paths)
             else:
                 logger.warning(f"No allowed paths found in {conf_path}.")
@@ -1493,6 +1491,14 @@ def create_tool_registry(repl: LLMRepl) -> ToolRegistry:
             os.environ["ALLOWED_PATHS"] = str(Path.cwd().resolve())
             # Path(conf_path).touch() # Let's not, for now.
             conf = {}
+    return conf
+
+def create_tool_registry(repl: LLMRepl) -> ToolRegistry:
+    """Build a per-REPL registry from existing tool definitions and callables."""
+
+    # Load allowed paths from environment
+    
+    conf = tool_config_to_env(repl)
 
     registry = ToolRegistry()
 
