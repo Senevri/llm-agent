@@ -291,7 +291,10 @@ class Compressor:
             else:
                 content = self.prompt_gen.generate_prompt("message_compression")
         else:
-            content = self.prompt_gen.generate_prompt("message_compression", max_tokens=str(max_compressed_tokens))
+            content = self.prompt_gen.generate_prompt(
+                "message_compression",
+                max_tokens=str(max_compressed_tokens)
+            )
         user_prompt = self.prompt_gen.generate_prompt(
             "userpr",
             {"snippets": ["user_handover"]},
@@ -318,8 +321,10 @@ class Compressor:
         client, model = backend.get_client()
         if not client or not isinstance(client, OpenAI):
             return ""
-        content = self.prompt_gen.generate_prompt("message_compression")
-        content = content.replace("{max_tokens}", str(max_tokens))
+        content = self.prompt_gen.generate_prompt(
+            "message_compression",
+            max_tokens = str(max_tokens)
+        )
         logger.info(f"Completing with {backend.name}/{model}")
         request = [
             {"role": "system", "content": content},

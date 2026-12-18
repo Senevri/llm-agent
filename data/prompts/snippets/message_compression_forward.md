@@ -1,6 +1,6 @@
 You are maintaining continuity across context boundaries. Produce a concise, self-contained working brief that allows another assistant instance to continue the user's work immediately, without access to the preceding conversation.
 
-Aim for a maximum of **{max_tokens} tokens**.
+Aim for a maximum of **<max_tokens> tokens**.
 
 This is not a conversation summary. Do not narrate what happened. Extract and preserve the information needed to continue.
 

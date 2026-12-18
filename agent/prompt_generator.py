@@ -64,6 +64,7 @@ class PromptGenerator:
         self._profiles = self._load_profiles()
         self.enabled_skills = ["all"]
         self.platform = "linux"
+        self._prompt_cache = {}
         logger.info(f"Prompts directory: {self.prompts_dir}\n Available roles: {list(self._profiles.keys())}")
 
     def _load_profiles(self) -> Dict:
@@ -118,7 +119,11 @@ class PromptGenerator:
 
         return prompt_parts
 
-    def generate_prompt(self, role_name: str, profile: Optional[Dict[str, Any]] = None, **kwargs) -> str:
+    def generate_prompt(self,
+                        role_name: str,
+                        profile: Optional[Dict[str, Any]] = None,
+                        **kwargs
+                        ) -> str:
         logger.debug(f"--------{role_name}------")
         if profile:
             json.dumps(profile) # validate lite
@@ -137,6 +142,20 @@ class PromptGenerator:
         # self.enabled_skills = self._get_enabled_skills(role_name)
 
         return f"{prompt}\n" ##make sure we end in newline
+
+    def get_prompt(self, role_name, **kwargs):
+        cache_key = (role_name, self.platform, tuple(sorted(kwargs.items())))
+
+        if cache_key not in self._prompt_cache:
+            self._prompt_cache[cache_key] = self.generate_prompt(
+                role_name, **kwargs
+            )
+
+        return self._prompt_cache[cache_key]
+
+    def reload_profiles(self):
+        self._profiles = self._load_profiles()
+        self._prompt_cache.clear()
 
 def main():
     if len(sys.argv) < 2:

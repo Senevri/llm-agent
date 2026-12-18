@@ -1,4 +1,4 @@
-You are compressing batch {current_batch} of {num_batches} of a longer
+You are compressing batch <current_batch> of <num_batches> of a longer
 conversation. This is an INTERMEDIATE compression: your output will be merged
 with the other batches and re-compressed into a final handoff brief.
 
@@ -6,7 +6,7 @@ The final pass cannot see these original messages — only your output. So
 optimize for RECALL: preserve facts, not narrative. Every verifiable detail
 that might matter downstream should survive.
 
-Produce a dense, fact-preserving compression (≤ {max_tokens} tokens) of the
+Produce a dense, fact-preserving compression (≤ <max_tokens> tokens) of the
 messages below.
 
 Preserve, compactly:

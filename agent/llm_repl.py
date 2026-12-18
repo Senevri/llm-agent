@@ -848,8 +848,7 @@ class LLMRepl:
             self.ui_messages.post("[faded]Profile already consolidated.[/faded]")
             return
         self.prompt_gen.reload_profiles()
-        consolidation_prompt = self.prompt_gen.generate_prompt("profile_consolidation")
-        self._apply_profile_update("", "", prompt = consolidation_prompt)
+        self._apply_profile_update("", "", prompt_profile="profile_consolidation")
         self.ui_messages.post("[faded]Profile consolidated.[/faded]")
 
 
@@ -1228,7 +1227,8 @@ class LLMRepl:
                         if not user_input and not self.agent_active:
                             try:
                                 user_input = self.pending_user_inputs.get_nowait()
-                                console.print("[dim]Processing queued input...[/dim]")
+                                if user_input:
+                                    console.print("[dim]Processing queued input...[/dim]")
                             except queue.Empty:
                                 pass
 
@@ -1338,17 +1338,21 @@ class LLMRepl:
                     self.shutdown()
                     _stop_log_listener()
 
-    def _apply_profile_update(self, user_input: str, assistant_response: str="", prompt="") -> None:
+
+    def _apply_profile_update(self,
+                              user_input: str, assistant_response: str="", prompt_profile="") -> None:
         if not (user_input or assistant_response):
             logger.info("no new profile update")
             return
         try:
             profile_data = self.profile_manager.profile_data
-
             # Inject all possible placeholders
-            prompt = prompt.replace("{profile_json}", json.dumps(profile_data, indent=2)) \
-                           .replace("{user_input}", user_input) \
-                           .replace("{assistant_response}", assistant_response)
+            prompt = self.prompt_gen.generate_prompt(
+                prompt_profile,
+                profile_json = json.dumps(profile_data, indent=2),
+                user_input = user_input,
+                assistant_response = assistant_response
+            )
 
             if not prompt.strip():
                 logger.error("Profile update prompt is empty after substitution!")

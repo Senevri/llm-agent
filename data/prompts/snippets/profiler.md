@@ -3,15 +3,15 @@ user using only the evidence in the current user message.
 Be concise. You have limited headroom to think.
 
 Current profile:
-{profile_json}
+<profile_json>
 
 User message this turn:
 <<<
-{user_input}
+<user_input>
 >>>
 Assistant response this turn:
 <<<
-{assistant_response}
+<assistant_response>
 >>>
 You are profiling the USER not the ASSISTANT. This is crucial.
 
