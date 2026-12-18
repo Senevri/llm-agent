@@ -49,10 +49,12 @@ class Compressor:
         limit = chat_context_limit or 8192
         messages = normalize_messages(messages, chat_backend)
 
-        if not force and usage_pct < self.compress_threshold:
-            return TrimPlan(keep=list(messages), compress=[], reason="none")
         if not messages:
             return TrimPlan(keep=[], compress=[], reason="none")
+
+        if not force and usage_pct < self.compress_threshold:
+            if estimate_tokens(messages) < chat_context_limit:
+                return TrimPlan(keep=list(messages), compress=[], reason="none")
 
         if force:
             keep = messages[:2]
@@ -289,8 +291,7 @@ class Compressor:
             else:
                 content = self.prompt_gen.generate_prompt("message_compression")
         else:
-            content = self.prompt_gen.generate_prompt("message_compression")
-        content = content.replace("{max_tokens}", str(max_compressed_tokens))
+            content = self.prompt_gen.generate_prompt("message_compression", max_tokens=str(max_compressed_tokens))
         user_prompt = self.prompt_gen.generate_prompt(
             "userpr",
             {"snippets": ["user_handover"]},

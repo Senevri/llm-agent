@@ -14,7 +14,7 @@ from chat_helpers import request_chat_completion, ToolRunner, MAX_CONTEXT_MESSAG
 from llm_utils import Message, estimate_tokens, size_bytes, _role
 from loop_task import SimpleLoopTask
 
-from memory import SimpleMemory, Memory
+from memory import SimpleMemory, Memory, Tag, TagUtility
 
 import logging
 from custom_logger import setup_logging
@@ -51,7 +51,6 @@ class LLMChat:
         self.state = state
         self.system_prompt = ""
         self.api:LLMBackend | None = None
-        self._messages = []
         self.notools = False
         self.agent_active = False
         self._tool_runner = ToolRunner(state, state.ui_messages.post)
@@ -63,7 +62,7 @@ class LLMChat:
     def messages(self):
         if self.state:
             return self.state.messages
-        return []
+        raise REPLError("no state! How was this initialized?")
 
     @messages.setter
     def messages(self, value):
@@ -83,13 +82,75 @@ class LLMChat:
         total_bytes = messages_bytes + profile_bytes + prompt_bytes
         return total_bytes
 
-    def _process_memories(self, messages: list):
-        out_msg = []
-        for message in messages:
-            out_msg.append(message)
-        # Implementation... tbd
 
-        return out_msg or messages # Fallback
+    def _process_memories(self, messages: list):
+        """Process memory tags in messages: inject missing memories, handle remember/forget tags."""
+        util = TagUtility("<mem_")  # Underscore delimiter avoids colon in header parsing
+        out_msg = []
+        tags = []
+
+        try:
+            # Check for missing memories that should be re-injected
+            missing = self.memories.check_missing_memories(messages)
+            logger.debug(f"Missing memories: {missing}")
+
+            # Find all memory tags in messages
+            for message in messages:
+                if isinstance(message, Message):
+                    content = message.content
+                else:
+                    content = message.get("content")
+                if content:
+                    parsed_tags = util.parse(content)
+                    tags.extend(parsed_tags)
+            logger.debug(f"Found tags: {tags}")
+
+            # Tag types we care about: remember, forget
+            if missing:
+                msg = Message("user", "Memories:")
+                for m in missing:
+                    mem_tag = util.generate(
+                        "remember", value=m.content, id=m.id
+                    )
+                    msg.content += mem_tag
+                out_msg.append(msg)
+
+            for tag in tags:
+                if tag.name == "remember":
+                    # Use tag.args.get("id") since id is stored in args, not kwargs
+                    mem_id = tag.args.get("id")
+                    # Only create if ID is provided and memory doesn't already exist
+                    if mem_id:
+                        # Check if memory with this ID already exists
+                        if not self.memories.check_id_collision(mem_id):
+                            mem = Memory(id=mem_id, content=tag.value)
+                            self.memories.create(mem)
+                            logger.debug(f"Created memory: {mem.id} = {mem.content[:50]}...")
+                        else:
+                            logger.debug(f"Memory ID collision, skipping: {mem_id}")
+                    else:
+                        logger.warning(f"Remember tag missing id: {tag}")
+                elif tag.name == "forget":
+                    mem_id = tag.args.get("id")
+                    if mem_id:
+                        result = self.memories.forget(mem_id)
+                        if result:
+                            logger.debug(f"Forget memory: {mem_id}")
+                        else:
+                            logger.warning(f"Forget failed, memory not found: {mem_id}")
+                    else:
+                        logger.warning(f"Forget tag missing id: {tag}")
+                else:
+                    logger.debug(f"Unknown memory tag type: {tag.name}")
+
+        except Exception as e:
+            logger.exception(f"_process_memories failed: {e}")
+            # Don't let memory processing break the conversation
+            # Return original messages on failure
+            return messages
+
+        out_msg.extend(messages)
+        return out_msg
 
 
     def _run_send_message(self, state, start_time=time.time()):
@@ -98,7 +159,6 @@ class LLMChat:
         SEND_TIMEOUT = 60
 
         # Let's mark that the message was sent
-        # self._draw_end_rule(True)
         use_bytes = self.check_all_context_use(self.state)
         state.ui_messages.post(
             f"\n[dim]Thinking...   ({use_bytes} bytes, {estimate_tokens(self.messages)} tokens)[/dim]")
@@ -143,10 +203,14 @@ class LLMChat:
                     state.worker.profile_update.append(next_input)
 
 
+
             ## --- Memory check and insertion ----------------------------------
 
-            current_messages = self._process_memories(current_messages)
-
+            try:
+                current_messages = self._process_memories(current_messages)
+            except Exception as e:
+                logger.exception(f"Memory processing failed, continuing without: {e}")
+                state.ui_messages.post(f"[red]Memory processing error: {e}[/red]")
             self.agent_active = True
 
             ## --- PRIMARY CHAT COMPLETION CALL --------------------------------
@@ -247,6 +311,7 @@ class LLMChat:
             raise
         except Exception as e:
             self.no_reply = False
+            self.agent_active = False  # Always reset agent_active on any exception
             if "request exceeds the context window" in str(e):
                 self.trim_context(True)
                 state.ui_messages.post(f"[darkred]Emergency Trim - {self.api.usage.summary()}[darkred]", kind="rule", style="darkred")
@@ -276,12 +341,29 @@ class LLMChat:
                 return {"content":f"API Error: {e}", "role":"system"}
             elapsed = time.time() - start_time
             if elapsed > SEND_TIMEOUT:
-                self.agent_active = False
                 raise APIError(f"Response timed out after {elapsed:.2f}s")
             if not self._handle_api_error(state, e):
-                self.agent_active = False
                 return {"content":f"API Error: {e}", "role":"system"}
             return {"content": f"Fatal API Error: {e}", "role": "system"}
+
+    def _handle_compress(self,  state):
+        extra = state.api.extra.keys()
+        strategy = None
+        if extra:
+            compress_settings = {k:v for k, v in state.api.extra.items() if k.startswith("compress")}
+            strategy = compress_settings.get("compress_strategy")
+            threshold = compress_settings.get("compress_threshold", 100000)
+            target = compress_settings.get("compress_target")
+
+        # Implementing just this for now
+        if strategy == "threshold":
+            if estimate_tokens(state.messages) >= int(threshold):
+                # TODO: Don't think this is really great here,
+                # Need to rewrite trim_context for better parametrization/options
+                self.needs_trim = True
+
+
+
 
     def send_message(self, state):
 
@@ -347,6 +429,8 @@ class LLMChat:
                 with state._state_lock:
                     self.messages.append({"role": "system", "content": warning})
                 self.warning_sent = True
+
+            self._handle_compress(state)
 
             #Feels wasteful to not return something
             result = self._run_send_message(state, start_time=start_time)

@@ -111,7 +111,8 @@ logger = setup_logging(
 # 2. OPTIONAL BUT RECOMMENDED: Remove the standard StreamHandler to prevent
 # duplicate console prints, since the Queue Listener will handle console output safely.
 # List of loggers we want to make UI friendly
-my_loggers = [logger, setup_logging("TaskRouter")]
+# Include "UnifiedAgent" (chat.py default logger) and "ChatHelpers", "Responses" (chat_helpers.py)
+my_loggers = [logger, setup_logging("TaskRouter"), setup_logging("UnifiedAgent"), setup_logging("ChatHelpers"), setup_logging("Responses")]
 _log_fmt = None
 for _lg in my_loggers:
     for h in list(_lg.handlers):
@@ -147,13 +148,6 @@ def _stop_log_listener() -> None:
 
 # 5. Register cleanup
 atexit.register(_stop_log_listener)
-
-print("Logger:", logger.name)
-print("Handlers:")
-for _lg in my_loggers:
-    for h in _lg.handlers:
-        print(f"  {type(h).__name__}: {id(h)}")
-print("Propagation:", _lg.propagate)
 
 _active_repls = 0
 _active_repls_lock = threading.Lock()
@@ -196,13 +190,8 @@ class StartupError(REPLError):
     """Errors occurring during REPL initialization."""
     pass
 
-
-
-
-
 try:
-    from tools.internet_tools import (
-        INTERNET_TOOL_DEFINITION_MAP, INTERNET_TOOL_MAP)
+    from tools.internet_tools import INTERNET_TOOL_MAP
 
 except (ImportError, Exception) as e:
     logger.warning("Failed to import internet tools.\nError: %s", str(e))
@@ -221,7 +210,7 @@ except ImportError as e:
     BASE_TOOL_MAP = {}
     BASE_TOOL_SCHEMAS = []
     raise StartupError(f"Failed to import agent tools {e}")
-    exit(1)
+    # exit(1)
 
 from skill_system.tool_registry import ToolRegistry, ToolCallResult
 from skill_system.skills_manager import SkillsManager
@@ -392,6 +381,10 @@ class LLMRepl:
         self.config["backend"] = os.getenv("LLM_REPL_BACKEND", repl_be)
         self.config["port"] = port
 
+        # Tool output UI control
+        self.config["tool_output_lines"] = os.getenv("LLM_TOOL_OUTPUT_LINES")
+
+
         try:
             # Note: llm_repl mutates self.api, self.client,
             # and self.model based on the loaded config.
@@ -404,6 +397,10 @@ class LLMRepl:
         except Exception as e:
             logger.error(f"Failed to create OpenAI client: {e}")
             self.model = "(unknown)"
+
+        # fallback values
+        t_bke = self.api.name if self.api else None
+        self.taskrouter = TaskRouter(t_bke, self.model)
 
         try:
             self.profile_manager = UserProfileManager(profile_path=self._profile_path)
@@ -433,26 +430,16 @@ class LLMRepl:
         # Tool pipeline collaborator (Steps 2-4 extraction); methods below are shims.
 
 
-        # fallback values
-        t_bke = self.api.name if self.api else None
-        self.taskrouter = TaskRouter(t_bke, self.model)
-
         with self._state_lock:
             self.system_prompt = self._build_system_prompt()
             self.messages: List[Dict[str, Any]] = [{"role": "system", "content": self.system_prompt}]
 
         self.profile_queue = queue.Queue()
-        self.worker = ProfileWorker(self, self.profile_queue, time_threshold=10)
-
-
-        self.worker.start()
-
-        logger.info(
-            "Registered %d tools: %s",
-            len(self.tool_schemas),
-            self.tool_registry.list_tools(),
-        )
-        logger.info("Discovered skills: %s", ", ".join(self.skills_manager.catalog.keys()))
+        if self.config.get("use_profile", True):
+            self.worker = ProfileWorker(self, self.profile_queue, time_threshold=10)
+            self.worker.start()
+        else:
+            self.worker = None
         logger.set_console_level("WARNING")
 
         atexit.register(self.shutdown)
@@ -525,8 +512,11 @@ class LLMRepl:
     def _check_profile_worker_health(self):
         if not self.worker.is_alive():
             logger.error("Profile worker thread is DEAD! Restarting...")
-            self.worker = ProfileWorker(self, self.profile_queue, time_threshold=10)
-            self.worker.start()
+            if self.config.get("use_profile", True):
+                self.worker = ProfileWorker(self, self.profile_queue, time_threshold=10)
+                self.worker.start()
+            else:
+                self.worker = None
 
         queue_size = self.profile_queue.qsize()
         if queue_size > 10:
@@ -570,7 +560,7 @@ class LLMRepl:
             try:
                 self.messages.append(
                     {"role": "system", "content": "System is shutting down. Save memories, plans and notes NOW. "
-                    "Create a gist file to pass to the next run."}
+                    "Create a gist file () to pass to the next run."}
                 )
                 # self._request_chat_completion(self.messages, tools=self.tool_schemas, tool_choice="auto", temperature=0.2)
                 if not self.taskrouter:
@@ -651,7 +641,7 @@ class LLMRepl:
         return "\n".join(sections)
 
 
-    def _trim_context(self, force: bool = False) -> None:
+    def _trim_context(self, force: bool = False, context_limit=None) -> None:
         # First, swapt prompt to tiny.
         self.current_role = "tiny_repl"
         with self._state_lock:
@@ -659,10 +649,14 @@ class LLMRepl:
             anchor = len(snapshot)
 
         compressor = self.compressor
+
+        context_limit = context_limit or self.api.context_limit
+        if not context_limit:
+            context_limit = 8192
         plan = compressor.plan(
             snapshot,
             usage_pct=getattr(self.api.usage, "context_pct", 0.0) or 0.0,
-            chat_context_limit=self.api.context_limit or 8192,
+            chat_context_limit=context_limit,
             chat_backend=getattr(self.api, "backend", ""),
             force=force,
         )
@@ -734,6 +728,8 @@ class LLMRepl:
             self.save_conversation_history()
         except Exception as e:
             logger.exception(f"Trim: failed to archive conversation history. Error: {e}")
+
+
     def _request_chat_completion(
             self,
             messages: List[Dict[str, Any]],
@@ -948,11 +944,18 @@ class LLMRepl:
 
             self.ui_messages.post(f'[dim][i]"{"\n".join([f"{k}:{v.content}" for k,v in next_inputs.items()])}"[/i][/dim]')
 
+            # Process all pending inputs: start first, queue rest
+            first = True
             for m in next_inputs.values():
                 if not m.content:
-                    logger.warn(f"Message without content: {m}")
-                if not self.current_bg_task and m.content:
+                    logger.warning(f"Message without content: {m}")
+                    continue
+                if first and not self.current_bg_task:
                     self._start_background_send(m)
+                    first = False
+                else:
+                    # Queue remaining inputs for next turn
+                    self.pending_user_inputs.put(m)
             return
         except queue.Empty:
             pass
@@ -1006,9 +1009,10 @@ class LLMRepl:
 
     def get_input_prompt_prefix(self):
 
-        agent = "👣" if self.agent_active else ""
-        looptask= "🔁" if self.loop_task else ""
-        prefix = f"({agent}{looptask})"
+        #agent = "👣" if self.agent_active else ""
+        #looptask= "🔁" if self.loop_task else ""
+        #prefix = f"({agent}{looptask})"
+        prefix=""
         if len(prefix) == 2: prefix=""
         return f"{prefix}User > "
 
@@ -1058,14 +1062,6 @@ class LLMRepl:
 
     def run(self) -> None:
         asyncio.run(self._run())
-    # def run(self) -> None:
-    #     if sys.platform == "win32":
-    #         with asyncio.Runner(
-    #             loop_factory=asyncio.SelectorEventLoop
-    #         ) as runner:
-    #             runner.run(self._run())
-    #     else:
-    #         asyncio.run(self._run())
 
 
     def process_slash_commands(self, user_input) -> Tuple[bool, Any]:
@@ -1232,8 +1228,7 @@ class LLMRepl:
                         if not user_input and not self.agent_active:
                             try:
                                 user_input = self.pending_user_inputs.get_nowait()
-                                if user_input:
-                                    console.print("[dim]Processing queued input...[/dim]")
+                                console.print("[dim]Processing queued input...[/dim]")
                             except queue.Empty:
                                 pass
 
@@ -1288,6 +1283,12 @@ class LLMRepl:
                                 self.pending_user_inputs.put(user_input)
                             user_input = ""
                             console.print("[dim]Queued input; assistant is still processing.[/dim]")
+                            # Ensure we don't get stuck - if agent_active but no bg task, reset
+                            if self.current_bg_task is None:
+                                logger.warning("agent_active=True but no current_bg_task, resetting")
+                                self.agent_active = False
+                                self._start_background_send(user_input)
+                                user_input = ""
                     except EOFError:
                         console.print("[bold red]Goodbye![/bold red]")
                         break
@@ -1446,8 +1447,9 @@ def _repair_json_with_llm(broken_text: str) -> str:
     )
     return fast_llm_complete(prompt, temperature=0.1, max_tokens=4096)
 
+
 def fast_llm_complete(prompt:str, temperature:float, max_tokens:int) -> str:
-    router = TaskRouter("mistral")
+    router = TaskRouter("mistral", "ministral-8b-latest")
     # client, model = backend.get_client()
     # if not client or not isinstance(client, OpenAI):
     #     return ""
@@ -1477,9 +1479,7 @@ def fast_llm_complete(prompt:str, temperature:float, max_tokens:int) -> str:
 # --- Module-level tool helpers ----------------------------------------------------
 # --- Unified skill/tool registry -----------------------------------------------
 
-def create_tool_registry(repl: LLMRepl) -> ToolRegistry:
-    """Build a per-REPL registry from existing tool definitions and callables."""
-
+def tool_config_to_env(repl: LLMRepl) -> dict | None:
     conf = None
     # Load allowed paths from environment
     if not os.getenv("ALLOWED_PATHS"):
@@ -1491,6 +1491,7 @@ def create_tool_registry(repl: LLMRepl) -> ToolRegistry:
             if conf:
                 allowed_paths = list(conf.get("allowed_paths", []))
                 if allowed_paths:
+                    allowed_paths = [str(Path(l).expanduser()) for l in allowed_paths]
                     os.environ["ALLOWED_PATHS"] = ",".join(allowed_paths)
             else:
                 logger.warning(f"No allowed paths found in {conf_path}.")
@@ -1499,6 +1500,14 @@ def create_tool_registry(repl: LLMRepl) -> ToolRegistry:
             os.environ["ALLOWED_PATHS"] = str(Path.cwd().resolve())
             # Path(conf_path).touch() # Let's not, for now.
             conf = {}
+    return conf
+
+def create_tool_registry(repl: LLMRepl) -> ToolRegistry:
+    """Build a per-REPL registry from existing tool definitions and callables."""
+
+    # Load allowed paths from environment
+
+    conf = tool_config_to_env(repl)
 
     registry = ToolRegistry()
 

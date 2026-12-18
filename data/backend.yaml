@@ -41,8 +41,11 @@ backends:
     api_key: ${OPENROUTER_API_KEY}
     ctx_size: 128000
     rate_limits:
-      tokens_per_minute: 100000
-      requests_per_second: 1
+      tokens_per_minute: 50000
+      requests_per_second: 0.5
+    compress_strategy: treshold
+    compress_threshold: 28000
+    compress_target: 24000
 
   - name: mistral
     type: mistral

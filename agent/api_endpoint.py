@@ -717,7 +717,8 @@ class OpenRouterEndpoint(APIEndpoint):
     """OpenRouter endpoint for accessing multiple LLM providers."""
     def __init__(self, model: str = "", base_url: str = "", port="443"):
         super().__init__(model, base_url=base_url)
-        self.base_url = os.getenv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1")
+        self.base_url = self.base_url or ProxyConfig().from_file(CONFIG_PATH).backend(name="openrouter").base_url
+        #self.base_url = os.getenv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1")
         self.ctx_size = 128000  # OpenRouter supports large context models
         self.available_models = MODEL_CATALOGS["openrouter"]()
         self.model = model or (self.available_models[0] if self.available_models else "")

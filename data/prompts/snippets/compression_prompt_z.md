@@ -1,7 +1,7 @@
 # Compressed-Context Prompt (rewrite)
 
 You are preserving context for an agent that will continue
-the existing conversation. Produce a concise **handoff brief** of at most {max_tokens} tokens so the next session can pick up exactly where this one left off.
+the existing conversation. Produce a concise **handoff brief** of at most <max_tokens> tokens so the next session can pick up exactly where this one left off.
 
 This is NOT a narrative summary of what happened. It is a cherry-picked brief for the work that remains. Do not recount the conversation chronologically, do not give equal weight to every fact, and do not pad with background the next step does not need.
 
