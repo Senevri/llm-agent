@@ -1,0 +1,119 @@
+
+
+# FIXME SOME OF THESE ARE TOOOLS NOT SKILLS YU FOOLL
+
+platforms:
+  windows:
+    patches:
+      python: "python3"
+      sed: "sed"
+      awk: "awk"
+
+# Skill profiles control which skills are loaded by default per task type
+# Usage: agent loads profile based on task classification, then filters skills by tags
+# Compressor will squish unused skills from context
+
+profiles:
+  # Default: minimal set for general chat
+  default:
+    skills:
+      - read_file
+      - write_file
+      - run_bash
+      - grep
+      - python_repl
+    tags: ["core"]
+
+  # Code exploration / refactoring
+  code:
+    skills:
+      - examine-code
+      - search-filesystem-with-ripgrep
+      - read_file
+      - write_file
+      - run_bash
+      - grep
+      - python_repl
+    tags: ["code", "search", "ast"]
+
+  # Debugging / diagnostics
+  debug:
+    skills:
+      - log-analyzer
+      - run_bash
+      - read_file
+      - grep
+      - python_repl
+    tags: ["diagnostic", "logs"]
+
+  # Multi-step orchestration
+  orchestrate:
+    skills:
+      - toolchain-executor
+      - plan-execute-verify
+      - handoff-management
+      - run_bash
+      - read_file
+      - write_file
+    tags: ["orchestration", "planning"]
+
+  # Long-running / interactive processes
+  background:
+    skills:
+      - tmux_runner
+      - detached-bash-run
+      - run_bash
+    tags: ["async", "interactive"]
+
+  # Diagram / visual generation
+  diagram:
+    skills:
+      - drawio-skill
+      - generate_cloud_image
+    tags: ["visual", "diagram"]
+
+  # Skill development / evaluation
+  meta:
+    skills:
+      - skill-creator
+      - skill-evaluator
+      - toolsmith
+    tags: ["meta", "skill-dev"]
+
+# Skill groups for easy filtering (merged from overlapping skills)
+skill_groups:
+  search:
+    - examine-code
+    - search-filesystem-with-ripgrep
+    - micro_ops
+  execution:
+    - run_bash
+    - detached-bash-run
+    - tmux_runner
+  planning:
+    - plan-execute-verify
+    - toolchain-executor
+    - handoff-management
+  coding_habits:
+    - good-coding-habits
+    - software_rnd_best_practices
+    - function-writer
+
+# Deprecated / merged skills (kept for reference, not loaded by default)
+deprecated:
+  - draw-svgs-from-recipes  # merged into drawio-skill + generate_cloud_image
+  - micro_ops               # merged into search group
+  - good-coding-habits      # moved to system prompt
+  - software_rnd_best_practices  # moved to system prompt
+  - function-writer         # moved to system prompt
+
+# Tag index for dynamic filtering
+tags:
+  core: [read_file, write_file, run_bash, grep, python_repl]
+  code: [examine-code, search-filesystem-with-ripgrep]
+  search: [examine-code, search-filesystem-with-ripgrep, micro_ops]
+  diagnostic: [log-analyzer]
+  orchestration: [toolchain-executor, plan-execute-verify, handoff-management]
+  async: [tmux_runner, detached-bash-run]
+  visual: [drawio-skill, generate_cloud_image]
+  meta: [skill-creator, skill-evaluator, toolsmith]
