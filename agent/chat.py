@@ -94,7 +94,7 @@ class LLMChat:
 
         # Tag types we care about: remember, forget
         if missing:
-            msg = Message("user", "Memories:")
+            msg = Message("system", "Persisted memories:", origin="memory")
             for m in missing:
                 mem_tag = util.generate(
                     "memory", value=m.content, id=m.id, tags=",".join(m.tags) if m.tags else ""
@@ -146,6 +146,10 @@ class LLMChat:
                         pass
                     else:
                         # ELSE WE FUCKING REMEMBER IT.
+                        mem = self.memories.find_by_content(tag.value)
+                        if mem:
+                            continue
+
                         mem_id = generate_short_id()
                         while self.memories.check_id_collision(mem_id):
                             mem_id = generate_short_id()
@@ -153,7 +157,6 @@ class LLMChat:
                         self.memories.create(mem)
                         logger.debug(f"Created memory: {mem.id} = {mem.content[:50]}... (tags: {mem.tags})")
                 elif tag.name == "update":
-                    mem_id = tag.args.get("id")
                     mem_id = tag.args.get("id")
                     memory = self.memories.find(mem_id)
                     if memory:
@@ -189,18 +192,18 @@ class LLMChat:
                     if content:
                         # Rename processed tags to inert versions
                         new_content = util.rename_tags(content, {
-                            "remember": "remembered",
-                            "forget": "forgotten",
-                            "update": "updated"
+                            "remember": "memory",
+                            "forget": "forgetting",
+                            "update": "memory"
                         })
                         message.content = new_content
                 else:
                     content = message.get("content")
                     if content:
                         new_content = util.rename_tags(content, {
-                            "remember": "remembered",
-                            "forget": "forgotten",
-                            "update": "updated"
+                            "remember": "memory",
+                            "forget": "forgetting",
+                            "update": "memory"
                         })
                         message["content"] = new_content
 

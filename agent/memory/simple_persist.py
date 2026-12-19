@@ -141,6 +141,13 @@ class SimpleMemory:
             and (required_tags is None or mem.matches_tags(required_tags))
         ]
 
+    def find_by_content(self, content):
+        return [
+            mem for mem in self._memories
+            if mem.active
+            and mem.content == content
+        ]
+
     def find_by_tags(self, required_tags: list[str]) -> list[Memory]:
         """Find all active memories that have all the required tags."""
         return [
