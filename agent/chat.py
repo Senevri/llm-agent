@@ -14,7 +14,7 @@ from chat_helpers import request_chat_completion, ToolRunner, MAX_CONTEXT_MESSAG
 from llm_utils import Message, estimate_tokens, size_bytes, _role
 from loop_task import SimpleLoopTask
 
-from memory import SimpleMemory, Memory, Tag, TagUtility
+from memory import SimpleMemory, Memory, Tag, TagUtility, generate_short_id
 
 import logging
 from custom_logger import setup_logging
@@ -49,6 +49,7 @@ class LLMChat:
         self._state_lock = threading.RLock()
         self.message_logger = setup_logging("Messages", level="ERROR")
         self.state = state
+        self.status = "initialized"
         self.system_prompt = ""
         self.api:LLMBackend | None = None
         self.notools = False
@@ -57,10 +58,8 @@ class LLMChat:
         self.needs_trim = False
         self.warning_sent = False
         self.memories = SimpleMemory(state)
+        self.memories.load()
 
-    @property
-    def status(self):
-        return self.state.status
 
     @property
     def messages(self):
@@ -89,7 +88,7 @@ class LLMChat:
 
     def _process_memories(self, messages: list):
         """Process memory tags in messages: inject missing memories, handle remember/forget tags."""
-        util = TagUtility("<mem_")  # Underscore delimiter avoids colon in header parsing
+        util = TagUtility()  # Underscore delimiter avoids colon in header parsing
         out_msg = []
         tags = []
 
@@ -120,10 +119,14 @@ class LLMChat:
                 out_msg.append(msg)
 
             for tag in tags:
+                if tag.name == "ignore":
+                    continue
                 if tag.name == "remember":
                     # Use tag.args.get("id") since id is stored in args, not kwargs
                     mem_id = tag.args.get("id")
                     # Only create if ID is provided and memory doesn't already exist
+                    # NO YOU FUCKING IDIOT. WE GENERATE AN ID. IF THERE IS AN ID THEN THE MEMORY ALREADY EXISTS!!!!!!
+                    # (above line can be amended once I cool down)
                     if mem_id:
                         # Check if memory with this ID already exists
                         if not self.memories.check_id_collision(mem_id):
@@ -131,9 +134,19 @@ class LLMChat:
                             self.memories.create(mem)
                             logger.debug(f"Created memory: {mem.id} = {mem.content[:50]}...")
                         else:
+                            # ELSE.... yeah ok this is fine. But we should really figure out updates.
                             logger.debug(f"Memory ID collision, skipping: {mem_id}")
                     else:
-                        logger.warning(f"Remember tag missing id: {tag}")
+                        #ELSE WE FUCKING REMEMBER IT.
+                        mem = Memory(id=generate_short_id(), content=tag.value)
+                        self.memories.create(mem)
+                elif tag.name == "update":
+                    mem_id = tag.args.get("id")
+                    memory = self.memories.find(mem_id)
+                    if memory:
+                        memory.content = tag.value
+                        self.memories.update(memory)
+
                 elif tag.name == "forget":
                     mem_id = tag.args.get("id")
                     if mem_id:
@@ -146,6 +159,30 @@ class LLMChat:
                         logger.warning(f"Forget tag missing id: {tag}")
                 else:
                     logger.debug(f"Unknown memory tag type: {tag.name}")
+
+            # Remove processed memory tags from messages to prevent re-triggering
+            # We rename them to innocuous tags instead of removing entirely to preserve context
+            processed_tag_names = ["remember", "forget", "update"]
+            for message in messages:
+                if isinstance(message, Message):
+                    content = message.content
+                    if content:
+                        # Rename processed tags to inert versions
+                        new_content = util.rename_tags(content, {
+                            "remember": "remembered",
+                            "forget": "forgotten",
+                            "update": "updated"
+                        })
+                        message.content = new_content
+                else:
+                    content = message.get("content")
+                    if content:
+                        new_content = util.rename_tags(content, {
+                            "remember": "remembered",
+                            "forget": "forgotten",
+                            "update": "updated"
+                        })
+                        message["content"] = new_content
 
         except Exception as e:
             logger.exception(f"_process_memories failed: {e}", exc_info=True)
@@ -166,10 +203,10 @@ class LLMChat:
         use_bytes = self.check_all_context_use(self.state)
         state.ui_messages.post(
             f"\n[dim]Thinking...   ({use_bytes} bytes, {estimate_tokens(self.messages)} tokens)[/dim]")
-        if self.status == "stop":
+        if state.status == "stop":
             state.ui_messages.post(f"[orange]Stopped[/orange]")
             self.agent_active = False
-            return {} # No nead to return "stopped" stringfor
+            return {"role": "system", "content": "Stopped"} # No nead to return "stopped" stringfor
 
         state.no_reply = False
 
@@ -193,18 +230,21 @@ class LLMChat:
                 state.ui_messages.post(msg["role"], repr(msg.get("content", ""))[:100])
             with self._state_lock:
                 next_inputs = state._drain_pending_inputs()
-            for next_input in next_inputs.values():
-                if not isinstance(next_input, Message):
-                    message = {"role": "user", "content": next_input}
-                else:
-                    message = next_input.to_dict()
-                content = message.get("content", "")
-                self.messages.append(message)
-                current_messages.append(message)
-                state.ui_messages.post(f'[dim][i]"{content}"[/dim]')
-                self.message_logger.info(f"User      - {message}")
-                if state.worker:
-                    state.worker.profile_update.append(next_input)
+            if next_inputs:
+                for next_input in next_inputs.values():
+                    if not isinstance(next_input, Message):
+                        message = {"role": "user", "content": next_input}
+                    else:
+                        message = next_input.to_dict()
+                    content = message.get("content", "")
+                    if not content:
+                        return {}
+                    self.messages.append(message)
+                    current_messages.append(message)
+                    state.ui_messages.post(f'[dim][i]"{content}"[/dim]')
+                    self.message_logger.info(f"User      - {message}")
+                    if state.worker:
+                        state.worker.profile_update.append(next_input)
 
 
 
@@ -242,12 +282,34 @@ class LLMChat:
                 with self._state_lock:
                     self.messages.append(assistant_msg)
 
-            if content:
+            if content or dict(msg).get("reasoning_content"):
                 state.post_content(msg, content)
             else:
                 state.ui_messages.post("[bold red]Assistant: (No response)[/bold red]")
 
+
+            # Check for tool re-enable requests in assistant response
+            # Pattern: /tool enable <tool_name> or /tool request <tool_name>
+            if "/tool" in content:
+                import re
+                # Match /tool enable <name> or /tool request <name>
+                tool_requests = re.findall(r'/tool\s+(?:enable|request)\s+(\w+)', content)
+                if tool_requests:
+                    for tool_name in tool_requests:
+                        if state.tool_registry.enable_tool_if_not_banned(tool_name):
+                            state.ui_messages.post(f"[green]Re-enabled tool on request: {tool_name}[/green]")
+                            with self._state_lock:
+                                self.messages.append({"role": "system", "content": f"{tool_name} enabled"})
+                        else:
+                            state.ui_messages.post(f"[red]Cannot re-enable '{tool_name}': tool is banned or not found[/red]", style="red")
+                else:
+                    # Legacy: just "/tool" enables all
+                    tools_command(state, "on")
+
+
+            # Correct logic for agentic activity: If reply, we are dune except if toolcalls.
             if msg.tool_calls:
+                self.agent_active = True
                 with self._state_lock:
                     self.messages.append(assistant_msg)
                 current_messages.append(assistant_msg)
@@ -274,28 +336,10 @@ class LLMChat:
                 # NO! Bad llm, no cookie. Looping is done by send_message, outside
 
                 return {"start_time": start_time, "content": msg.content or "No result.", "role": msg.role}
-
+            self.agent_active = False
 
             # Calculate elapsed time
             elapsed = time.time() - start_time
-
-            # Check for tool re-enable requests in assistant response
-            # Pattern: /tool enable <tool_name> or /tool request <tool_name>
-            if "/tool" in content:
-                import re
-                # Match /tool enable <name> or /tool request <name>
-                tool_requests = re.findall(r'/tool\s+(?:enable|request)\s+(\w+)', content)
-                if tool_requests:
-                    for tool_name in tool_requests:
-                        if state.tool_registry.enable_tool_if_not_banned(tool_name):
-                            state.ui_messages.post(f"[green]Re-enabled tool on request: {tool_name}[/green]")
-                            with self._state_lock:
-                                self.messages.append({"role": "system", "content": f"{tool_name} enabled"})
-                        else:
-                            state.ui_messages.post(f"[red]Cannot re-enable '{tool_name}': tool is banned or not found[/red]", style="red")
-                else:
-                    # Legacy: just "/tool" enables all
-                    tools_command(state, "on")
 
 
             with state._state_lock:
@@ -309,7 +353,6 @@ class LLMChat:
                 state._draw_statusbar()
 
             state._enqueue_profile_snapshot(content)
-            self.agent_active = False
             return self.messages[-1]
         except KeyboardInterrupt:
             raise
@@ -333,6 +376,7 @@ class LLMChat:
                 # if (e.request.status_code == 400
                 #     and "Invalid value for 'tool choice'" in str(e)):
                 #     logger.warning(f"Bad Request: {str(e)}")
+                logger.exception(e, exc_info=True)
                 raise APIError(e)
             if isinstance(e, BadRequestError):
                 if "Invalid value for 'tool choice'" in str(e):
@@ -348,9 +392,14 @@ class LLMChat:
             if elapsed > SEND_TIMEOUT:
                 raise APIError(f"Response timed out after {elapsed:.2f}s")
             if not self._handle_api_error(state, e):
-                return {"content":f"API Error: {e}", "role":"system"}
-            logger.exception(e, exc_info=True)
-            return {"content": f"Fatal API Error: {e}", "role": "system"}
+                logger.exception(e, exc_info=True)
+                #Fatal because NOT handled by final handler
+                return {"content": f"Fatal API Error: {e}", "role": "system"}
+                #
+            #Handled
+            return {"content":f"API Error: {e}", "role":"system"}
+
+
 
     def _handle_compress(self,  state):
         endpoint = getattr(state.api, "endpoint", None)
@@ -388,12 +437,16 @@ class LLMChat:
         start_time = time.time()
         self.warning_sent = False
 
-        while isinstance(state.loop_task, SimpleLoopTask) or self.agent_active:
+        while (
+            isinstance(state.loop_task, SimpleLoopTask)
+            or self.agent_active
+            or not state.input_queue.empty()
+        ):
             with state._state_lock:
                 self.api.usage.refresh_estimate(self.messages)
                 if self.api.usage.last_prompt_tokens >= self.api.context_limit * TRIM_PCT/100:
                     self.needs_trim = True
-                if self.status == "stop":
+                if state.status == "stop":
                     self.agent_active = False
                     break
             if self.needs_trim:
@@ -401,7 +454,7 @@ class LLMChat:
 
             if state.loop_task and not self.agent_active:
                 next_input = state.loop_task.get_next_input() # KISS and stable
-                if self.status=="stop":
+                if state.status=="stop":
                     state.loop_task.stop()
                     state.loop_task.cleanup()
                     state.ui_messages.post("[yellow]Loop halted: REPL is in 'stop' state.[/yellow]")
@@ -442,6 +495,7 @@ class LLMChat:
             self._handle_compress(state)
 
             #Feels wasteful to not return something
+            self.agent_active = True
             result = self._run_send_message(state, start_time=start_time)
             if result:
                 start_time = result.get("start_time", time.time())
@@ -454,7 +508,7 @@ class LLMChat:
     def _handle_api_error(self, state, e: Exception) -> bool:
         assert self.api
         with self._state_lock:
-            if self.state.current_bg_task == None or self.status == "stop":
+            if self.state.current_bg_task == None or state.status == "stop":
                 return False
 
         try:

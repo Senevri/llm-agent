@@ -240,24 +240,44 @@ def plan(self, messages, usage_pct, chat_context_limit, force=False):
 
 ### 7.3 WIP / Gaps
 - No skill versioning/dependency resolution
-- No skill marketplace or packaging
-- Skills not hot-reloadable
+- Skill discovery is filesystem-based only (no registry API)
+- **Memory subsystem**: XML-tag-based persistence (`<remember>`, `<forget:id=...>`, `<update:id=...>`) implemented in `chat.py:_process_memories()` and `memory/simple_persist.py` but not yet integrated into system prompt or agent initialization; `SimpleMemory.tags` field exists but unused
 
 ---
 
-## 8. Memory & Persistence
+## 8. Memory Subsystem (NEW — XML Tag Pipeline)
 
-### 8.1 User Profile (`user_profile_manager.py`)
-- JSON-based profile with consolidation via LLM
-- `ProfileWorker` — Background thread for async profile updates
-- `LooseMarkdownParser` — Tolerates malformed LLM JSON output
+### 8.1 Overview
+The agent now supports a lightweight, tool-free memory persistence mechanism using XML-style tags embedded directly in message content. This allows the agent (or user) to create, update, and delete persistent memories without explicit tool calls.
 
-### 8.2 Simple Memory (`memory/simple_persist.py`)
-- `Memory` dataclass with id, content, active, tags
-- JSON file persistence
-- `check_missing_memories()` — Finds memories not in recent context
+### 8.2 Tag Syntax
+| Tag | Purpose | Example |
+|-----|---------|---------|
+| `<remember>content</remember>` | Store a new memory | `<remember>User prefers dark mode</remember>` |
+| `<forget:id=uuid>` | Delete a memory by ID | `<forget:id=550e8400-e29b-41d4-a716-446655440000>` |
+| `<update:id=uuid>new content</update>` | Update existing memory | `<update:id=550e8400-e29b-41d4-a716-446655440000>User prefers light mode now</update>` |
 
-### 8.3 Conversation History
+### 8.3 Implementation
+- **Parser**: `TagUtility` class in `chat.py` (underscore delimiter avoids colon conflicts in header parsing)
+- **Processor**: `_process_memories(messages: list)` method in `ChatSession` class (line 89)
+- **Storage**: `SimpleMemory` dataclass in `memory/simple_persist.py`
+  - Fields: `id` (UUID), `content` (str), `tags: list[str]`, `created_at`, `updated_at`
+- **Persistence**: JSON file at `data/memory/simple_memory.json`
+- **Integration Points Needed**:
+  1. System prompt documentation (so agent knows tags exist)
+  2. Agent initialization wiring (`SimpleMemory` instance creation)
+  3. Context injection (fetch relevant memories before LLM call)
+  4. Tag-based relevance scoring (currently `tags` field unused)
+
+### 8.4 Current Limitations
+- Memories not auto-injected into conversation context
+- No semantic search / tag-based retrieval implemented
+- `tags` field on `SimpleMemory` defined but never populated or queried
+- Directory `data/memory/` must exist for persistence to work
+
+---
+
+## 9. Improvement Opportunities (continued)
 - Auto-saved to `repl_messages/repl_messages-{timestamp}.yaml`
 - Excludes tool messages and system prompts
 

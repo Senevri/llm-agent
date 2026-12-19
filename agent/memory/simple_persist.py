@@ -21,20 +21,20 @@ logger = setup_logging("SimplePersist", level="DEBUG")
 
 def generate_short_id(length: int = 8) -> str:
     """Generate a non-colliding short ID of specified length (default: 8 chars).
-    
+
     Uses alphanumeric characters to create relatively short but unique IDs.
     The ID is generated randomly, and the caller should check for collisions
     using SimpleMemory.check_id_collision() if needed.
-    
+
     Args:
         length: Length of the ID string (default 8, max recommended 12)
-    
+
     Returns:
         A randomly generated short ID string
     """
     if length < 1 or length > 32:
         raise ValueError("ID length must be between 1 and 32")
-    
+
     characters = string.ascii_lowercase + string.digits
     return ''.join(random.choice(characters) for _ in range(length))
 
@@ -87,10 +87,10 @@ class SimpleMemory:
 
     def check_id_collision(self, memory_id: str) -> bool:
         """Check if a given memory ID already exists in storage.
-        
+
         Args:
             memory_id: The ID to check for collisions
-            
+
         Returns:
             True if the ID already exists (collision), False if it's unique
         """
@@ -112,12 +112,14 @@ class SimpleMemory:
         if any(m.content == memory.content and m.active for m in self._memories):
             return False
         self._memories.append(memory)
+        self.save()
         return True
 
     def forget(self, memory_id: str) -> bool:
         for memory in self._memories:
             if memory.id == memory_id:
                 memory.active = False
+                self.save()
                 return True
         return False
 
@@ -132,6 +134,7 @@ class SimpleMemory:
         if old:
             logger.info(f"Updated memory: {old.to_dict()} to {memory.to_dict()}")
             old.content = memory.content
+            self.save()
             return True
 
         return False # Could create memory here
