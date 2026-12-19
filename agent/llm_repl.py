@@ -255,9 +255,8 @@ try:
         "bottom-toolbar.warn": "noreverse #d78700",
     })
 
-
 except Exception as ex:
-            exc_logger.info(ex, stack_info=True)
+    exc_logger.info(ex, stack_info=True)
     logger.error("Failed to import rich")
     exit(1)
 

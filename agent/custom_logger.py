@@ -162,7 +162,7 @@ logging.getLogger("httpcore2").setLevel(logging.WARNING)
 logging.getLogger("requests").setLevel(logging.WARNING)
 logging.getLogger("openai").setLevel(logging.WARNING)
 logging.getLogger("markdown_it").setLevel(logging.WARNING)
-logging.getlogger("ddgs").setLevel(logging.WARNING)
+logging.getLogger("ddgs").setLevel(logging.WARNING)
 
 
 if __name__ == "__main__":

@@ -588,7 +588,7 @@ TOOL_DEFINITIONS = build_tool_definitions(
     CLOUD_IMAGE_GEN_TOOL_DEFINITION,
     EDIT_TOOL_DEFINITIONS,
     CHDIR_TOOL_DEFINITIONS.values(),
-    create_jinja_tool_definition(replace_lines_in_file, "replace_lines"),
+    # create_jinja_tool_definition(replace_lines_in_file, "replace_lines"),
     create_jinja_tool_definition(tool_now, "now"),
     jinja_auto
 )
