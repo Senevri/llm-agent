@@ -20,13 +20,14 @@ import logging
 from custom_logger import setup_logging
 
 logger = setup_logging(level="DEBUG", colors=True)
+exc_logger = setup_logging("ExceptionLogger", level="ERROR")
 
 logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("httpx2").setLevel(logging.WARNING)
 logging.getLogger("httpcore").setLevel(logging.WARNING)
 logging.getLogger("requests").setLevel(logging.WARNING)
 logging.getLogger("openai").setLevel(logging.WARNING)
-exc_logger = setup_logging("ExceptionLogger", level="ERROR")
+
 from pathlib import Path
 
 from pprint import pformat
@@ -144,19 +145,23 @@ class LLMChat:
                     # (above line can be amended once I cool down)
                     if mem_id:
                         # Check if memory with this ID already exists
-                        pass
+                        mem = self.memories.find(mem_id)
+                        if mem:
+                            continue
+                        # else, use it as custom id.
                     else:
-                        # ELSE WE FUCKING REMEMBER IT.
                         mem = self.memories.find_by_content(tag.value)
                         if mem:
                             continue
-
                         mem_id = generate_short_id()
                         while self.memories.check_id_collision(mem_id):
                             mem_id = generate_short_id()
-                        mem = Memory(id=mem_id, content=tag.value, tags=mem_tags)
-                        self.memories.create(mem)
-                        logger.debug(f"Created memory: {mem.id} = {mem.content[:50]}... (tags: {mem.tags})")
+                        # ELSE WE FUCKING REMEMBER IT.
+
+                    mem = Memory(id=mem_id, content=tag.value, tags=mem_tags)
+                    self.memories.create(mem)
+                    logger.debug(f"Created memory: {mem.id} = {mem.content[:50]}... (tags: {mem.tags})")
+
                 elif tag.name == "update":
                     mem_id = tag.args.get("id")
                     memory = self.memories.find(mem_id)
