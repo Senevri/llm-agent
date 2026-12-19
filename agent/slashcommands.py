@@ -19,6 +19,7 @@ from tools import WORKSPACE_DIR
 from llm_utils import _role, Message, _relative_paths_helper
 from backend import DRIVERS, LLMBackend
 from custom_logger import setup_logging
+from llm_taskrouter import TaskRouter
 
 logger = setup_logging(colors=True)
 
@@ -225,8 +226,11 @@ def _switch_repl_backend(
     repl.client = client
     repl.model = resolved_model
     repl.backend = backend
-    repl.taskrouter.primary_backend = backend
-    repl.taskrouter.primary_model = resolved_model
+    if not repl.taskrouter:
+        repl.taskrouter=TaskRouter(backend, resolved_model, repl.ui_messages.post)
+    else:
+        repl.taskrouter.primary_backend = backend
+        repl.taskrouter.primary_model = resolved_model
 
     return api
 
