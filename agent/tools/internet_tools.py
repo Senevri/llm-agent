@@ -16,7 +16,13 @@ if SOURCE_DIR not in sys.path or Path("/agent") not in sys.path:
 from tools import WORKSPACE_DIR
 
 from tools.bash_tools import run_bash
-from tools.web_search import create_web_search_tool, search_internet_sync
+no_websearch = False
+try:
+
+    from tools.web_search import create_web_search_tool, search_internet_sync
+except ImportError as ex:
+    no_websearch = True
+
 
 from mediawikiapi import MediaWikiAPI, WikipediaPage
 
@@ -247,12 +253,15 @@ wikipedia_lookup_tool_definition = {
     }
 }
 
-tool_def = create_web_search_tool()
-tool_def.pop("function")
-web_search_tool_definition = {
-    "type": "function",
-    "function": tool_def
-    }
+if no_websearch:
+    pass
+else:
+    tool_def = create_web_search_tool()
+    tool_def.pop("function")
+    web_search_tool_definition = {
+        "type": "function",
+        "function": tool_def
+        }
 
 
 # Mapping for tool execution
@@ -272,6 +281,10 @@ INTERNET_TOOL_DEFINITION_MAP = {
     "web_search": web_search_tool_definition,
     "wikipedia_lookup": wikipedia_lookup_tool_definition
 }
+
+if no_websearch:
+    INTERNET_TOOL_DEFINITION_MAP.pop("web_search")
+    INTERNET_TOOL_MAP.pop("web_search")
 
 if __name__ == "__main__":
 
