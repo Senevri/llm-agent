@@ -93,6 +93,11 @@ backends:
       tokens_per_minute: 100000
       requests_per_second: 1
 
+  - name: polystrata
+    type: openai
+    ctx_size: auto
+    base_url: http://localhost:5030/v1
+
 
 
 # routes:
