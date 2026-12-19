@@ -301,7 +301,6 @@ class LLMRepl:
         self.backend=None
         self.loop_task=None
         self.taskrouter= None
-        self.notools=False
         self.condensed_prompt = None
         self.current_role = "repl"
         self.tasks = {}
@@ -322,6 +321,14 @@ class LLMRepl:
 
         with _active_repls_lock:
             _active_repls += 1
+
+    @property
+    def notools(self):
+        return self.chat.notools
+
+    @notools.setter
+    def notools(self, value:bool):
+        self.chat.notools = value
 
     @property
     def compressor(self):

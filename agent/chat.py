@@ -58,7 +58,6 @@ class LLMChat:
         self.needs_trim = False
         self.warning_sent = False
         self.memories = SimpleMemory(state)
-        self.memories.load()
 
 
     @property
