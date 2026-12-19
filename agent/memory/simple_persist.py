@@ -15,6 +15,7 @@ if SCRIPT_DIR not in sys.path:
 
 from llm_utils import Message
 from custom_logger import setup_logging
+from git_backup import git_backup
 
 logger = setup_logging("SimplePersist", level="DEBUG")
 
@@ -96,6 +97,7 @@ class SimpleMemory:
         self._memories: list[Memory] = []
         self.load()
 
+    @git_backup
     def save(self):
         self.memory_file.parent.mkdir(parents=True, exist_ok=True)
         temp_file = self.memory_file.with_suffix(".tmp")
@@ -107,7 +109,9 @@ class SimpleMemory:
             os.fsync(f.fileno())
 
         temp_file.replace(self.memory_file)
+        return self.memory_file
 
+    # @git_backup
     def load(self):
         if not self.memory_file.exists():
             self._memories = []
@@ -115,6 +119,7 @@ class SimpleMemory:
         with self.memory_file.open("r", encoding="utf-8") as f:
             raw = json.load(f)
         self._memories = [Memory.from_dict(item) for item in raw if isinstance(item, dict)]
+        return self.memory_file
 
     def check_id_collision(self, memory_id: str) -> bool:
         """Check if a given memory ID already exists in storage.

@@ -47,7 +47,7 @@ class TagUtility:
             suffix = self.self_close_delim if self_close else ""
             return f"{self.tag_prefix}{self.open_delim}{name}{arg_str}{suffix}{self.close_delim}"
 
-        closing = f"{self.inner_open_delim}{name}{self.inner_close_delim}"
+        closing = f"{self.end_open_delim}{name}{self.end_close_delim}"
         return f"{self.tag_prefix}{self.open_delim}{name}{arg_str}{self.close_delim}{value}{closing}"
 
     def _parse_args(self, args_part: str) -> Dict[str, str]:
@@ -127,23 +127,23 @@ class TagUtility:
 
             # Find inner closing tag </name> after the >
             # This ensures the tag name matches the closing tag
-            # The full closing tag is: inner_open_delim + name + inner_close_delim
+            # The full closing tag is: end_open_delim + name + end_close_delim
             # Which with defaults gives: '</' + name + '>' = '</name>'
             close_tag = self.end_open_delim + name + self.end_close_delim
-            inner_open = text.find(close_tag, end + 1)
-            # if inner_open == -1:
+            end_open = text.find(close_tag, end + 1)
+            # if end_open == -1:
             #     # NO IT IS NOT MALFORMED YOU ASSHOLE
             #     # No matching closing tag - malformed, skip
             #     pos = end + 1
             #     continue
             # Advance past this closing tag to find next
-            # pos = inner_open + len(close_tag)  # past </name>
+            # pos = end_open + len(close_tag)  # past </name>
             # ONLY IF ASDFASDFASDFASDFASDF
 
-            if inner_open != -1:
-                value = text[end + len(self.close_delim) : inner_open].strip()
+            if end_open != -1:
+                value = text[end + len(self.close_delim) : end_open].strip()
                 tags.append(Tag(name=name, args=args, value=value))
-                pos = inner_open + len(close_tag)
+                pos = end_open + len(close_tag)
             else:
                 tags.append(Tag(name=name, args=args, value=None))
                 pos = end + len(self.close_delim)
@@ -194,11 +194,11 @@ class TagUtility:
             return ("self_close", name, args_part, start, content_start, content_start, content_start, content_start)
 
         close_tag = self.end_open_delim + name + self.end_close_delim
-        inner_open = text.find(close_tag, content_start)
-        if inner_open == -1:
+        end_open = text.find(close_tag, content_start)
+        if end_open == -1:
             return ("standalone", name, args_part, start, content_start, content_start, content_start, content_start)
 
-        return ("paired", name, args_part, start, content_start, content_start, inner_open, inner_open + len(close_tag))
+        return ("paired", name, args_part, start, content_start, content_start, end_open, end_open + len(close_tag))
 
     def _rewrite_tags(self, text: str, transform) -> str:
         """Walk spans in text; transform(kind, name, args_part, raw_tag, value) -> replacement or None."""

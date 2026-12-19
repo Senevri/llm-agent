@@ -153,7 +153,7 @@ def _stop_log_listener() -> None:
         _log_listener.stop()
         _log_listener.join(timeout=2.0)
     except Exception as ex:
-        sys.stderr.write(ex)
+        sys.stderr.write(str(ex))
 
 
 
