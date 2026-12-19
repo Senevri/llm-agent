@@ -18,7 +18,7 @@ def _to_level(level: LevelLike) -> int:
 
 
 def _is_file(h: logging.Handler) -> bool:
-    return isinstance(h, logging.FileHandler)
+    return isinstance(h, logging.FileHandler) and hasattr(h, "baseFilename")
 
 
 def _is_console(h: logging.Handler) -> bool:
@@ -109,8 +109,11 @@ class LoggerWrap:
     def log_file(self) -> Optional[Path]:
         for h in self._logger.handlers:
             if _is_file(h):
-                return Path(h.baseFilename)
+                base = getattr(h, "baseFilename", None)
+                if base:
+                    return Path(base)
         return None
+
 
     @property
     def log_dir(self) -> Optional[Path]:

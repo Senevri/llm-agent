@@ -47,7 +47,7 @@ class LLMChat:
     def __init__(self, state):
         self.max_context_messages = MAX_CONTEXT_MESSAGES
         self._state_lock = threading.RLock()
-        self.status="ok"
+        self.message_logger = setup_logging("Messages", level="ERROR")
         self.state = state
         self.system_prompt = ""
         self.api:LLMBackend | None = None
@@ -57,6 +57,10 @@ class LLMChat:
         self.needs_trim = False
         self.warning_sent = False
         self.memories = SimpleMemory(state)
+
+    @property
+    def status(self):
+        return self.state.status
 
     @property
     def messages(self):
@@ -144,7 +148,7 @@ class LLMChat:
                     logger.debug(f"Unknown memory tag type: {tag.name}")
 
         except Exception as e:
-            logger.exception(f"_process_memories failed: {e}")
+            logger.exception(f"_process_memories failed: {e}", exc_info=True)
             # Don't let memory processing break the conversation
             # Return original messages on failure
             return messages
@@ -165,9 +169,9 @@ class LLMChat:
         if self.status == "stop":
             state.ui_messages.post(f"[orange]Stopped[/orange]")
             self.agent_active = False
-            return {} # No nead to return "stopped" string
+            return {} # No nead to return "stopped" stringfor
 
-        self.no_reply = False
+        state.no_reply = False
 
         try:
             with state._jobs_lock:
@@ -198,7 +202,7 @@ class LLMChat:
                 self.messages.append(message)
                 current_messages.append(message)
                 state.ui_messages.post(f'[dim][i]"{content}"[/dim]')
-                state.message_logger.info(f"User      - {message}")
+                self.message_logger.info(f"User      - {message}")
                 if state.worker:
                     state.worker.profile_update.append(next_input)
 
@@ -209,7 +213,7 @@ class LLMChat:
             try:
                 current_messages = self._process_memories(current_messages)
             except Exception as e:
-                logger.exception(f"Memory processing failed, continuing without: {e}")
+                logger.exception(f"Memory processing failed, continuing without: {e}" , exc_info=True)
                 state.ui_messages.post(f"[red]Memory processing error: {e}[/red]")
             self.agent_active = True
 
@@ -229,7 +233,7 @@ class LLMChat:
 
             msg = response.choices[0].message
             assistant_msg = msg.model_dump(exclude_none=True)
-            state.message_logger.info(
+            self.message_logger.info(
                 "Assistant: %s",
                 assistant_msg
             )
@@ -288,8 +292,8 @@ class LLMChat:
                             with self._state_lock:
                                 self.messages.append({"role": "system", "content": f"{tool_name} enabled"})
                         else:
-                            state.ui_messages.post(f"[red]Cannot re-enable '{tool_name}': tool is banned or not found[/red]")
-                elif "/tool" in content and not tool_requests:
+                            state.ui_messages.post(f"[red]Cannot re-enable '{tool_name}': tool is banned or not found[/red]", style="red")
+                else:
                     # Legacy: just "/tool" enables all
                     tools_command(state, "on")
 
@@ -301,7 +305,7 @@ class LLMChat:
             if elapsed > 5.0:
                 state.ui_messages.post(f"[dim]⏱️  Turn completed in {elapsed:.2f}s[/dim]")
                 # self.redraw_prompt = True
-                self.no_reply = False
+                state.no_reply = False
                 state._draw_statusbar()
 
             state._enqueue_profile_snapshot(content)
@@ -310,11 +314,12 @@ class LLMChat:
         except KeyboardInterrupt:
             raise
         except Exception as e:
-            self.no_reply = False
+
+            state.no_reply = False
             self.agent_active = False  # Always reset agent_active on any exception
             if "request exceeds the context window" in str(e):
                 self.trim_context(True)
-                state.ui_messages.post(f"[darkred]Emergency Trim - {self.api.usage.summary()}[darkred]", kind="rule", style="darkred")
+                state.ui_messages.post(f"Emergency Trim - {self.api.usage.summary()}", kind="rule", style="darkred")
                 current_messages.append({"role": "system", "content": "Emergency trim context."})
                 with self._state_lock:
                     current_messages = list(self.messages)
@@ -344,13 +349,17 @@ class LLMChat:
                 raise APIError(f"Response timed out after {elapsed:.2f}s")
             if not self._handle_api_error(state, e):
                 return {"content":f"API Error: {e}", "role":"system"}
+            logger.exception(e, exc_info=True)
             return {"content": f"Fatal API Error: {e}", "role": "system"}
 
     def _handle_compress(self,  state):
-        extra = state.api.extra.keys()
+        endpoint = getattr(state.api, "endpoint", None)
+        if not endpoint:
+            return
+        extra = endpoint.extra
         strategy = None
         if extra:
-            compress_settings = {k:v for k, v in state.api.extra.items() if k.startswith("compress")}
+            compress_settings = {k:v for k, v in extra.items() if k.startswith("compress")}
             strategy = compress_settings.get("compress_strategy")
             threshold = compress_settings.get("compress_threshold", 100000)
             target = compress_settings.get("compress_target")
@@ -365,8 +374,8 @@ class LLMChat:
 
 
 
-    def send_message(self, state):
-
+    def send_message(self):
+        state = self.state
         with state._state_lock:
             if state.status == "stop":
                 return "stopped"
@@ -422,7 +431,7 @@ class LLMChat:
                         remaining_tokens=self.api.usage.remaining_tokens
                         )
                 except Exception as e:
-                    logger.error(f"Error generating prompt: {e}")
+                    logger.error(f"Error generating prompt: {e}", exc_info=True)
                     raise e
 
                 state.ui_messages.post(f"[dim]warning - {self.api.usage.summary()}[/dim]", kind="rule")
@@ -434,8 +443,12 @@ class LLMChat:
 
             #Feels wasteful to not return something
             result = self._run_send_message(state, start_time=start_time)
-            if result and result.get("content", "").startswith("API Error"): break
-            start_time = result.get("start_time", time.time())
+            if result:
+                start_time = result.get("start_time", time.time())
+                if result.get("content", "").startswith("API Error"): break
+            else:
+                start_time = time.time()
+
 
 
     def _handle_api_error(self, state, e: Exception) -> bool:

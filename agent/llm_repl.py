@@ -112,7 +112,12 @@ logger = setup_logging(
 # duplicate console prints, since the Queue Listener will handle console output safely.
 # List of loggers we want to make UI friendly
 # Include "UnifiedAgent" (chat.py default logger) and "ChatHelpers", "Responses" (chat_helpers.py)
-my_loggers = [logger, setup_logging("TaskRouter"), setup_logging("UnifiedAgent"), setup_logging("ChatHelpers"), setup_logging("Responses")]
+my_loggers = [logger,
+              setup_logging("TaskRouter"),
+              setup_logging("UnifiedAgent"),
+              setup_logging("ChatHelpers"),
+              setup_logging("Responses")
+              ]
 _log_fmt = None
 for _lg in my_loggers:
     for h in list(_lg.handlers):
@@ -146,8 +151,7 @@ def _stop_log_listener() -> None:
     except Exception:
         pass
 
-# 5. Register cleanup
-atexit.register(_stop_log_listener)
+
 
 _active_repls = 0
 _active_repls_lock = threading.Lock()
@@ -291,12 +295,12 @@ class LLMRepl:
         self._state_lock = threading.RLock()
         self._jobs_lock = threading.RLock()
         self._compressor = None
-        self.message_logger = setup_logging("Messages", level="ERROR")
         self._jobs = {}
         self._shutdown_done = False
         self._profile_path = Path(profile_path)
         self.backend=None
         self.loop_task=None
+        self.taskrouter= None
         self.notools=False
         self.condensed_prompt = None
         self.current_role = "repl"
@@ -390,7 +394,7 @@ class LLMRepl:
             # and self.model based on the loaded config.
             self.api = load_config(self, model=model)
         except Exception as e:
-            logger.errorf(f"Failed to load config: {e}")
+            logger.error(f"Failed to load config: {e}")
         try:
             self.client, discovered_model = self.api.get_client() # type: ignore
             self.model = discovered_model
@@ -510,9 +514,9 @@ class LLMRepl:
         self.ui_messages.post(dir(self))
 
     def _check_profile_worker_health(self):
-        if not self.worker.is_alive():
-            logger.error("Profile worker thread is DEAD! Restarting...")
+        if not self.worker or not self.worker.is_alive():
             if self.config.get("use_profile", True):
+                logger.error("Profile worker thread is DEAD! Restarting...")
                 self.worker = ProfileWorker(self, self.profile_queue, time_threshold=10)
                 self.worker.start()
             else:
@@ -556,6 +560,7 @@ class LLMRepl:
         if self._shutdown_done:
             return
         self._shutdown_done = True
+        _stop_log_listener()
         if not self.config.get("no_passover", False) == "true":
             try:
                 self.messages.append(
@@ -564,7 +569,7 @@ class LLMRepl:
                 )
                 # self._request_chat_completion(self.messages, tools=self.tool_schemas, tool_choice="auto", temperature=0.2)
                 if not self.taskrouter:
-                    self.taskrouter = TaskRouter(self.backend, self.model)
+                    self.taskrouter = TaskRouter(self.backend, self.model, self.ui_messages.post)
                 self.taskrouter.create("memory", messages=self.messages, tools=self.tool_schemas, tool_choice="auto", temperature=0.2)
             except Exception as e:
                 logger.error("Memory didn't work: %s", e)
@@ -588,8 +593,9 @@ class LLMRepl:
 
 
         try:
-            self.worker.stop()
-            self.worker.join(timeout=5.0)
+            if self.worker:
+                self.worker.stop()
+                self.worker.join(timeout=5.0)
         except Exception as e:
             logger.error(f"Error stopping profile worker: {e}")
 
@@ -616,7 +622,7 @@ class LLMRepl:
         sections = [
             self.base_system_prompt,
             "### User Profile\n"
-            "Wat is known about the user; Use this to personalize responses:\n"
+            "What is known about the user; Use this to personalize responses:\n"
             f"{profile_str}",
         ]
 
@@ -771,12 +777,12 @@ class LLMRepl:
         if self._status == "stop":
             return False
         self.agent_active = True
-        self.current_bg_task = run_in_background(self.send_message)()
+        self.current_bg_task = run_in_background(self._send_message)()
         return True
 #
     def _loop_status_text(self) -> str:
         if self.loop_task is None:
-            return "[turqoise4]ᓚᘏᗢ[/turqoise4]"
+            return "[turquoise4]ᓚᘏᗢ[/turquoise4]"
         remaining = self.loop_task.get_remaining_time()   # now side-effect free
         return f"Loop: {remaining}" if remaining else "loop idle"
 
@@ -810,8 +816,10 @@ class LLMRepl:
 
         return "Updates from background processes:\n" + "\n---\n".join(updates)
 
-    def send_message(self):
-        self.chat.send_message(self)
+    def _send_message(self):
+        logger.info(f"Queue size before {self.input_queue.qsize()}")
+        self.chat.send_message()
+        logger.info(f"Queue size after {self.input_queue.qsize()}")
 
     # (_summarize_tool_output removed 2026-12-02: dead code; see methods_backup.py)
 
@@ -877,6 +885,7 @@ class LLMRepl:
         while True:
             try:
                 parts.append(self.pending_user_inputs.get_nowait())
+
             except queue.Empty:
                 break
         # Also pull any due Message objects from input_queue
@@ -896,6 +905,11 @@ class LLMRepl:
         for item in deferred:
             self.input_queue.put(item)
 
+        logger.debug(("drain: parts=%d deferred=%d types=%s", len(parts), len(deferred), [type(p).__name__ for p in parts]))
+
+        if not parts:
+            return None
+
         outputs = {}
         for part in parts:
             if isinstance(part, str):
@@ -909,8 +923,6 @@ class LLMRepl:
                 outputs[_id] = msg # Probably mutated but eh
 
         return outputs
-        # for id, message in outputs:
-        # return "\n".join(p for p in parts if p and isinstance(p, str)) or None
 
     def _poll_background_tasks(self) -> None:
         """Non-blocking check for background send completion/output."""
@@ -936,7 +948,7 @@ class LLMRepl:
         # If the user typed stuff while the model was busy, start the next turn now.
         try:
             next_inputs = self._drain_pending_inputs()
-            if next_inputs in (None, "None", []):
+            if not next_inputs or next_inputs == "None":
 
                 return
             self.ui_messages.post("[dim]Processing queued user input...[/dim]")
@@ -950,8 +962,8 @@ class LLMRepl:
                     logger.warning(f"Message without content: {m}")
                     continue
                 if first and not self.current_bg_task:
-                    self._start_background_send(m)
-                    first = False
+                    if self._start_background_send(m):
+                        first = False
                 else:
                     # Queue remaining inputs for next turn
                     self.pending_user_inputs.put(m)
@@ -1231,8 +1243,9 @@ class LLMRepl:
                                     console.print("[dim]Processing queued input...[/dim]")
                             except queue.Empty:
                                 pass
-
-                        if not user_input or user_input in ("", "None"): # Weird bug, maybe fixed
+                        # THE BELOW IS WRONG. WE ARE ASYNC: AGENT BEING ACTIVE DOES NOT PREVENT SENDING MESSAGES
+                        # Only prompt for user input if agent is not active
+                        if (not user_input or user_input in ("", "None")):
                             if user_input in ("None"):
                                 logger.debug("It happened!")
                             self._status="run"
@@ -1240,6 +1253,12 @@ class LLMRepl:
                             # logger.warning(user_input)
                             if self.break_on_special(user_input):
                                 break
+                        elif self.agent_active and not user_input:
+                            # Agent is active but no user input - yield control to let background task run
+                            # NOTE: NO we need to get the message into queue and do slashcommands. IDIOT. Mind,
+                            # 'no user input' saves you here.
+                            await asyncio.sleep(0.05)
+                            continue
 
                         messages = self.user_messages
                         self.user_messages = []
@@ -1275,8 +1294,10 @@ class LLMRepl:
                             and self.api.endpoint.is_active == False):
                                 self.agent_active = False
                         if (not self.agent_active):
-                            self._start_background_send(user_input)
-                            user_input = ""
+                            if self._start_background_send(user_input):
+                                user_input = ""
+                            else:
+                                logger.warn("Did not send")
                         else:
                             # Getting false positive here
                             if user_input:
@@ -1287,8 +1308,10 @@ class LLMRepl:
                             if self.current_bg_task is None:
                                 logger.warning("agent_active=True but no current_bg_task, resetting")
                                 self.agent_active = False
-                                self._start_background_send(user_input)
-                                user_input = ""
+                                if self._start_background_send(user_input):
+                                    user_input = ""
+                                else:
+                                    logger.warn("Did not send(2)")
                     except EOFError:
                         console.print("[bold red]Goodbye![/bold red]")
                         break
