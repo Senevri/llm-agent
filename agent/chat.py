@@ -86,6 +86,25 @@ class LLMChat:
         return total_bytes
 
 
+    def _missing_memories(self, messages):
+        util = TagUtility()  # Underscore delimiter avoids colon in header parsing
+
+        # Check for missing memories that should be re-injected
+        missing = self.memories.check_missing_memories(messages)
+        logger.debug(f"Missing memories: {missing}")
+
+        # Tag types we care about: remember, forget
+        if missing:
+            msg = Message("user", "Memories:")
+            for m in missing:
+                mem_tag = util.generate(
+                    "memory", value=m.content, id=m.id, tags=",".join(m.tags) if m.tags else ""
+                )
+                msg.content += mem_tag
+            return msg
+        return None
+
+
     def _process_memories(self, messages: list):
         """Process memory tags in messages: inject missing memories, handle remember/forget tags."""
         util = TagUtility()  # Underscore delimiter avoids colon in header parsing
@@ -108,44 +127,46 @@ class LLMChat:
                     tags.extend(parsed_tags)
             logger.debug(f"Found tags: {tags}")
 
-            # Tag types we care about: remember, forget
-            if missing:
-                msg = Message("user", "Memories:")
-                for m in missing:
-                    mem_tag = util.generate(
-                        "remember", value=m.content, id=m.id
-                    )
-                    msg.content += mem_tag
-                out_msg.append(msg)
-
+            for tag in tags:
+                if tag.name == "ignore":
+                    continue
             for tag in tags:
                 if tag.name == "ignore":
                     continue
                 if tag.name == "remember":
                     # Use tag.args.get("id") since id is stored in args, not kwargs
                     mem_id = tag.args.get("id")
+                    # Extract tags from tag args (comma-separated)
+                    tags_str = tag.args.get("tags", "")
+                    mem_tags = [t.strip() for t in tags_str.split(",") if t.strip()] if tags_str else []
                     # Only create if ID is provided and memory doesn't already exist
                     # NO YOU FUCKING IDIOT. WE GENERATE AN ID. IF THERE IS AN ID THEN THE MEMORY ALREADY EXISTS!!!!!!
                     # (above line can be amended once I cool down)
                     if mem_id:
                         # Check if memory with this ID already exists
-                        if not self.memories.check_id_collision(mem_id):
-                            mem = Memory(id=mem_id, content=tag.value)
-                            self.memories.create(mem)
-                            logger.debug(f"Created memory: {mem.id} = {mem.content[:50]}...")
-                        else:
-                            # ELSE.... yeah ok this is fine. But we should really figure out updates.
-                            logger.debug(f"Memory ID collision, skipping: {mem_id}")
+                        pass
                     else:
-                        #ELSE WE FUCKING REMEMBER IT.
-                        mem = Memory(id=generate_short_id(), content=tag.value)
+                        # ELSE WE FUCKING REMEMBER IT.
+                        mem_id = generate_short_id()
+                        while self.memories.check_id_collision(mem_id):
+                            mem_id = generate_short_id()
+                        mem = Memory(id=mem_id, content=tag.value, tags=mem_tags)
                         self.memories.create(mem)
+                        logger.debug(f"Created memory: {mem.id} = {mem.content[:50]}... (tags: {mem.tags})")
                 elif tag.name == "update":
+                    mem_id = tag.args.get("id")
                     mem_id = tag.args.get("id")
                     memory = self.memories.find(mem_id)
                     if memory:
+                        # Update content
                         memory.content = tag.value
+                        # Update tags if provided
+                        tags_str = tag.args.get("tags", "")
+                        if tags_str:
+                            mem_tags = [t.strip() for t in tags_str.split(",") if t.strip()]
+                            memory.tags = mem_tags
                         self.memories.update(memory)
+                        logger.debug(f"Updated memory: {mem_id} (tags: {memory.tags})")
 
                 elif tag.name == "forget":
                     mem_id = tag.args.get("id")
@@ -184,14 +205,17 @@ class LLMChat:
                         })
                         message["content"] = new_content
 
+            missing_memories = self._missing_memories(messages)
+
         except Exception as e:
             logger.exception(f"_process_memories failed: {e}", exc_info=True)
             # Don't let memory processing break the conversation
             # Return original messages on failure
             return messages
 
-        out_msg.extend(messages)
-        return out_msg
+        if missing_memories:
+            messages.append(missing_memories)
+        return messages
 
 
     def _run_send_message(self, state, start_time=time.time()):
