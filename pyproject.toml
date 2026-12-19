@@ -8,6 +8,7 @@ dependencies = [
     "colorama>=0.4.6",
     "ddgs>=9.16.1",
     "dotenv>=0.9.9",
+    "gitpython>=3.2.1",
     "httpx2>=2.16.0",
     "json-repair>=0.64.10",
     "jsonschema>=4.26.0",

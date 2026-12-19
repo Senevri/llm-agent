@@ -36,6 +36,8 @@ from dataclasses import dataclass, field
 
 from typing import Optional
 
+from git_backup import git_backup
+
 
 # ---------------------------------------------------------------------------
 # Data structures
@@ -226,6 +228,7 @@ class InMemoryFile:
     # Persistence
     # ------------------------------------------------------------------
 
+    @git_backup
     def save(self, path: str | None = None) -> str:
         """Write in-memory lines to disk."""
         target = Path(path) if path else Path(self.path)
@@ -563,6 +566,7 @@ def _save_backup(mem):
 def tool_implementations() -> dict:
     """ !!!! FFFFFF """
 
+    @git_backup
     def _open_file(path: str) -> str:
         """Load a file from disk into in-memory storage.
         All subsequent edits happen in RAM until `save_file` is called.

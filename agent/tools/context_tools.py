@@ -8,7 +8,8 @@ from datetime import datetime, timezone
 
 from typing import Literal
 
-logger = logging.getLogger("ContextTools")
+
+
 
 # --- Configuration ---
 CONTEXT_FILES = {
@@ -26,6 +27,9 @@ if SOURCE_DIR not in sys.path or Path("/agent") not in sys.path:
     sys.path.insert(0, str(SOURCE_DIR))
 
 from tools import WORKSPACE_DIR
+from custom_logger import setup_logging
+logger = setup_logging("ContextTools")
+from git_backup import git_backup
 
 default_workspace = str(WORKSPACE_DIR)
 Path(default_workspace).mkdir(parents=True, exist_ok=True)
@@ -43,6 +47,10 @@ def set_memory_path(path: Path):
     global MEMORY_PATH
     MEMORY_PATH = path
 
+@git_backup
+def _get_update_path(filename):
+    return WORKSPACE_DIR / filename
+
 def _update_context_file(file_key: str, content: str, mode: str = "append") -> str:
     """Internal helper to update context files."""
     filename = CONTEXT_FILES.get(file_key)
@@ -51,7 +59,7 @@ def _update_context_file(file_key: str, content: str, mode: str = "append") -> s
 
     # Use absolute path if possible, or relative to workspace
     # For this environment, we assume files are in /workspace/
-    path = WORKSPACE_DIR / filename
+    path = _get_update_path(filename)
     logger.info(f"Updating {path} with mode {mode}")
 
     try:
