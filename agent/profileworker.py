@@ -78,10 +78,12 @@ class ProfileWorker(threading.Thread):
                 logger.warning(f"Failed to generate profiler prompt: {e}")
 
         # Hardcoded fallback that perfectly matches your profiler.md rules
-        if not prompt or "<profile_json>" not in prompt or "<user_input>" not in prompt:
+        if (not prompt or "<profile_json>" not in prompt
+            or "<user_input>" not in prompt):
             logger.warning("Using fallback profiler prompt (template missing or malformed)")
             # Ensure all placeholders are injected
             prompt = self.repl.prompt_gen.generate_prompt(
+                "fallback",
                 profile = {"snippets": [{"worker": (
                 "You are a profiling agent. Maintain a structured JSON profile of the user using only the evidence in the current user message.\n"
                 "Current profile:\n<profile_json>\n"

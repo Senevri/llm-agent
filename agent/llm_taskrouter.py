@@ -1,4 +1,5 @@
 import fnmatch
+import time
 from typing import Optional
 
 from backend import LLMBackend, OpenAI, EndpointError
@@ -27,7 +28,10 @@ class LazyInitBackend():
     @property
     def api(self):
         if not self._api:
-            self._api = LLMBackend(self.name)
+            if isinstance(self.model, str):
+                self._api = LLMBackend(self.name, self.model)
+            else:
+                self._api = LLMBackend(self.name)
         return self._api
 
     @property
@@ -43,6 +47,7 @@ class LazyInitBackend():
             return self.api.endpoint
         if self.model is not None:
             if isinstance(self.model, list):
+                model = None
                 for m in self.model:
                     model = self.api.find_model(m)
                     if model: break
@@ -68,6 +73,9 @@ class TaskRouter:
         self.primary_backend = primary_backend
         self.primary_model = primary_model
         self.post = push_output or (lambda *args, **kwargs: None)
+        self.current_task = None
+        self.catalog:dict = {}
+        self.last_catalog_update = 0.0
 
         self.task_default_models = {
             "backends": ["koboldcpp", "llamacpp", "ollama"],
@@ -81,6 +89,10 @@ class TaskRouter:
             "chat": LazyInitBackend(primary_backend, model = primary_model),
             "profile_repair": LazyInitBackend("mistral", ["ministral", "codestral"])
         }
+
+    # @property
+    # def api(self):
+    #     return self.get_task_backend(self.current_task)
 
     def get_task_backend(self, task_name: str):
         backend = self.task_defaults.get(task_name)
@@ -103,23 +115,30 @@ class TaskRouter:
 
         return backend
 
+
     def _discover_task_model(self):
+
+        if time.time() - self.last_catalog_update > 300:
+            try:
+                self.catalog = get_all_models() or {}
+                self.last_catalog_update = time.time()
+            except Exception as e:
+                logger.warning("Model catalog discovery failed: %s", e)
+
         for backend_name in self.task_default_models["backends"]:
-            if self.api:
-                models = self.api.available_models.get(backend_name, [])
-            else:
-                logger.warning("Tried to call taskrouter without api")
-                models = []
+            models = self.catalog.get(backend_name, []) if isinstance(self.catalog, dict) else []
+            if not models:
+                # Fallback: probe via LazyInitBackend without caching failures globally
+                probe = LazyInitBackend(backend_name, model=None)
+                models = probe.available_models or []
 
             for pattern in self.task_default_models["models"]:
                 match = next(
                     (name for name in models if fnmatch.fnmatch(name.lower(), pattern.lower())),
                     None,
                 )
-                #logger.info (f"Searching for model pattern '{pattern}' in backend '{backend_name}': Found match: {match}")
-
                 if match:
-                    return LLMBackend(backend_name, model=match)
+                    return LazyInitBackend(backend_name, model=match)
 
         return None
 
