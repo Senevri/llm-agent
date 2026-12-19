@@ -74,8 +74,6 @@ class LoggerWrap:
         else:
             fmt = default_fmt
 
-
-
         if not any(_is_console(h) for h in self._logger.handlers):
             sh = logging.StreamHandler()
             sh.setFormatter(fmt)
@@ -142,7 +140,12 @@ class LoggerFactory:
     def __init__ (self):
         pass
 
-    def get_logger(self, name: str = "UnifiedAgent", level: str = "INFO", log_dir: Optional[Path] = None, colors: bool = False) -> LoggerWrap:
+    def get_logger(
+            self, name: str = "UnifiedAgent",
+            level: str = "INFO",
+            log_dir: Optional[Path] =
+            None,
+            colors: bool = False) -> LoggerWrap:
         if name not in self.loggers:
             self.loggers[name] = LoggerWrap(name=name, level=level, log_dir=log_dir, colors=colors)
         return self.loggers[name]
@@ -159,6 +162,7 @@ logging.getLogger("httpcore2").setLevel(logging.WARNING)
 logging.getLogger("requests").setLevel(logging.WARNING)
 logging.getLogger("openai").setLevel(logging.WARNING)
 logging.getLogger("markdown_it").setLevel(logging.WARNING)
+logging.getlogger("ddgs").setLevel(logging.WARNING)
 
 
 if __name__ == "__main__":

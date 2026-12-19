@@ -8,14 +8,19 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import Optional
 import logging
+from custom_logger import setup_logging
 
-logger = logging.getLogger("usage_tracker")
+logger = setup_logging("usage_tracker")
+exc_logger = setup_logging("ExceptionLogger", level="ERROR")
+
 
 def size_bytes(value) -> int:
     import pickle
     try:
         return len(pickle.dumps(value))
-    except Exception:
+    except Exception as ex:
+        exc_logger.info(ex, stack_info=True)
+
         return len(str(value))
 
 try:

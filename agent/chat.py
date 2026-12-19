@@ -26,6 +26,7 @@ logging.getLogger("httpx2").setLevel(logging.WARNING)
 logging.getLogger("httpcore").setLevel(logging.WARNING)
 logging.getLogger("requests").setLevel(logging.WARNING)
 logging.getLogger("openai").setLevel(logging.WARNING)
+exc_logger = setup_logging("ExceptionLogger", level="ERROR")
 from pathlib import Path
 
 from pprint import pformat
@@ -556,8 +557,8 @@ class LLMChat:
                 time.sleep(delay)
             except KeyboardInterrupt:
                 return False
-            except Exception:
-                pass
+            except Exception as ex:
+                exc_logger.info(ex, stack_info=True)
             return True
 
         if ("exceeds the available context size" in str(e)

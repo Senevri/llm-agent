@@ -107,16 +107,20 @@ logger = setup_logging(
     log_dir=Path.cwd() / "logs",
     colors=True,
     )
+exc_logger = setup_logging("ExceptionLogger", level="ERROR")
+
 
 # 2. OPTIONAL BUT RECOMMENDED: Remove the standard StreamHandler to prevent
 # duplicate console prints, since the Queue Listener will handle console output safely.
 # List of loggers we want to make UI friendly
 # Include "UnifiedAgent" (chat.py default logger) and "ChatHelpers", "Responses" (chat_helpers.py)
 my_loggers = [logger,
+              exc_logger,
               setup_logging("TaskRouter"),
               setup_logging("UnifiedAgent"),
               setup_logging("ChatHelpers"),
-              setup_logging("Responses")
+              setup_logging("Responses"),
+              # Add any that break gui
               ]
 _log_fmt = None
 for _lg in my_loggers:
@@ -148,8 +152,9 @@ def _stop_log_listener() -> None:
     try:
         _log_listener.stop()
         _log_listener.join(timeout=2.0)
-    except Exception:
-        pass
+    except Exception as ex:
+        sys.stderr.write(ex)
+
 
 
 
@@ -163,7 +168,8 @@ def get_gateway_ip() -> str:
     try:
         from get_ip import get_gateway_ip as _get_gateway_ip
         return _get_gateway_ip()
-    except Exception:
+    except Exception as ex:
+        exc_logger.info(ex, stack_info=True)
         return os.getenv("GATEWAY_IP", "127.0.0.1")
 
 candidate_dir = discover_candidate_dir(Path(__file__).parent.parent, Path("tools"))
@@ -250,7 +256,8 @@ try:
     })
 
 
-except Exception:
+except Exception as ex:
+            exc_logger.info(ex, stack_info=True)
     logger.error("Failed to import rich")
     exit(1)
 
@@ -273,7 +280,8 @@ try:
             break
     else:
         history_path = Path.cwd() / ".repl_history"
-except Exception:
+except Exception as ex:
+    exc_logger.info(ex, stack_info=True)
     logger.error("Failed to import prompt_toolkit")
     prompt_session = None
     exit(1)
@@ -481,7 +489,8 @@ class LLMRepl:
             if lt.ends_at is None or not lt.is_running():
                 return None
             return str(lt.ends_at - datetime.now()).split(".")[0]
-        except Exception:
+        except Exception as ex:
+            exc_logger.info(ex, stack_info=True)
             return None
 
     # Thread safe?
@@ -512,7 +521,8 @@ class LLMRepl:
             if remaining:
                 out.append(("class:bottom-toolbar.loop", f"  🔁 {remaining}"))
             return out
-        except Exception:
+        except Exception as ex:
+            # exc_logger.info(ex, stack_info=True)
             logger.debug("toolbar render failed", exc_info=True)
             return [("class:bottom-toolbar", "…")]
 
@@ -545,7 +555,7 @@ class LLMRepl:
             "usage": usage,
         }
 
-    def save_conversation_history(self): # save_messages
+    def save_conversation_history(self, archive_prefix=""): # save_messages
         if not any(_role(msg) != "tool" for msg in self.messages[1:]):
             return
         with self._state_lock:
@@ -554,7 +564,7 @@ class LLMRepl:
             repl_archive = Path.cwd() / "repl_messages"
             if not repl_archive.exists():
                 repl_archive.mkdir()
-            path = repl_archive / f"repl_messages-{stamp}.yaml"
+            path = repl_archive / f"{archive_prefix}repl_messages-{stamp}.yaml"
             logger.info("Saving to %s", path)
             with open(path, "w", encoding="utf-8") as f:
                 # Leave off system prompt
@@ -912,7 +922,7 @@ class LLMRepl:
         for item in deferred:
             self.input_queue.put(item)
 
-        logger.debug(("drain: parts=%d deferred=%d types=%s", len(parts), len(deferred), [type(p).__name__ for p in parts]))
+        logger.debug("drain: parts=%d deferred=%d types=%s", len(parts), len(deferred), [type(p).__name__ for p in parts])
 
         if not parts:
             return None
@@ -998,7 +1008,8 @@ class LLMRepl:
         logger.info(("COMMAND:", command, args, params))
         try:
             status = self.cmd_dispatcher.dispatch(command, args, params)
-        except Exception:
+        except Exception as ex:
+            # exc_logger.info(ex, stack_info=True)
             logger.exception("Failed to process command %s", command)
             return False, None
         if status is not None:
@@ -1188,7 +1199,8 @@ class LLMRepl:
                 )
             try:
                 base_url =self.client.base_url
-            except Exception:
+            except Exception as ex:
+                exc_logger.info(ex, stack_info=True)
                 # No client or no base_url in client
                 base_url = "(unset)"
 
@@ -1674,7 +1686,8 @@ def main() -> int:
         logger.exception("Failed to initialize REPL")
         try:
             logger.error(f"Failed to start REPL: {e}")
-        except Exception:
+        except Exception as ex:
+            exc_logger.info(ex, stack_info=True)
             sys.stderr.write(f"Failed to start REPL: {e}\n")
         return 1
 
@@ -1690,7 +1703,8 @@ def main() -> int:
         logger.exception(f"Fatal REPL error: {e}")
         try:
             repl.ui_console.print(f"[bold red]Fatal REPL error: {e}[/bold red]")
-        except Exception:
+        except Exception as ex:
+            exc_logger.info(ex, stack_info=True)
             sys.stderr.write(f"Fatal REPL error: {e}\n")
         return 1
     return 0

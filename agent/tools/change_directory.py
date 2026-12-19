@@ -30,6 +30,8 @@ except ImportError:
 from custom_logger import setup_logging
 
 logger = setup_logging()
+exc_logger = setup_logging("ExceptionLogger", level="ERROR")
+
 
 
 # Tracked at import so action='reset' can always find its way home.
@@ -87,7 +89,9 @@ def _allowed_roots():
     try:
         from skill_system.tool_registry import registry
         roots = list(getattr(registry, "_allowed_paths", []))
-    except Exception:
+    except Exception as ex:
+        exc_logger.info(ex, stack_info=True)
+
         roots = []
     return roots or [WORKSPACE_DIR, _ORIGINAL_CWD]
 

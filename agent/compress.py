@@ -13,6 +13,7 @@ from openai import APIConnectionError, BadRequestError
 TRIM_PCT = 60.0
 
 logger = setup_logging("Compressor", colors=True, level="WARNING")
+exc_logger = setup_logging("ExceptionLogger", level="ERROR")
 
 @dataclass
 class TrimPlan:

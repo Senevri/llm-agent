@@ -5,6 +5,7 @@ from custom_logger import setup_logging
 import threading
 
 logger = setup_logging("UIMessages", level="ERROR")
+exc_logger = setup_logging("ExceptionLogger", level="ERROR")
 
 def _make_stringifier():
     try:
@@ -16,7 +17,9 @@ def _make_stringifier():
                 buffer = StringIO()
                 Console(file=buffer, force_terminal=False).print(content)
                 return buffer.getvalue().rstrip()
-            except Exception:
+            except Exception as ex:
+                exc_logger.info(ex, stack_info=True)
+
                 return str(content)
 
         return stringify

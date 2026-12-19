@@ -7,6 +7,7 @@ from user_profile_manager import ContextSnapshot
 import logging
 from custom_logger import setup_logging
 logger = setup_logging(__name__, level="WARNING", colors=True)
+exc_logger = setup_logging("ExceptionLogger", level="ERROR")
 logger.setLevel(logging.WARNING)
 
 #from llm_repl import LLMRepl
@@ -33,7 +34,9 @@ class ProfileWorker(threading.Thread):
         self._stop_event.set()
         try:
             self.queue.put(None)
-        except Exception:
+        except Exception as ex:
+            exc_logger.info(ex, stack_info=True)
+
             pass
         self.repl._consolidate_profile()
 

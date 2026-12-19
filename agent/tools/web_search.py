@@ -8,6 +8,9 @@ from ddgs import DDGS
 import time
 from functools import lru_cache
 
+from custom_logger import setup_logging
+exc_logger = setup_logging("ExceptionLogger", level="ERROR")
+
 @dataclass
 class WebResult:
     url: str
@@ -104,7 +107,9 @@ class WebSearchTool:
                 self.cache[result.url] = result.content
 
             return result
-        except Exception:
+        except Exception as ex:
+            exc_logger.info(ex, stack_info=True)
+
             return result
 
     def _format_results(self, results: List[WebResult], query: str) -> str:
