@@ -17,18 +17,23 @@ class TagUtility:
     def __init__(self,
                  open_delim="<",
                  close_delim=">",
-                 inner_open_delim="</",
-                 inner_close_delim=">",
-                 sep="\n",
+                 end_open_delim="</",
+                 end_close_delim=">",
+                 self_close_delim="/",
+                 sep=":",
                  tag_prefix="\n"):
         self.open_delim = open_delim
         self.close_delim = close_delim
-        self.inner_open_delim = inner_open_delim  # e.g., '</'
-        self.inner_close_delim = inner_close_delim  # e.g., '>'
+        self.end_open_delim = end_open_delim  # e.g., '</'
+        self.end_close_delim = end_close_delim  # e.g., '>'
+        self.self_close_delim = self_close_delim
         self.sep = sep
         self.tag_prefix = tag_prefix
 
-    def generate(self, name: str, value: Optional[str] = None, **kwargs) -> str:
+    def generate(
+            self,
+            name: str,
+            value: Optional[str] = None, self_close:bool = False, **kwargs,) -> str:
         """Generate a tag with args and kwargs, and optional inner text value."""
         arg_str = ""
         if kwargs:
@@ -38,11 +43,12 @@ class TagUtility:
                 pairs.append(f'{k}="{v_esc}"')
             arg_str = ':' + ' '.join(pairs)
 
-        if value is not None:
-            closing = f"{self.inner_open_delim}{name}{self.inner_close_delim}"
-            return f"{self.tag_prefix}{self.open_delim}{name}{arg_str}{self.close_delim}{value}{closing}"
-        else:
-            return f"{self.tag_prefix}{self.open_delim}{name}{arg_str}{self.close_delim}"
+        if self_close or value is None:
+            suffix = self.self_close_delim if self_close else ""
+            return f"{self.tag_prefix}{self.open_delim}{name}{arg_str}{suffix}{self.close_delim}"
+
+        closing = f"{self.inner_open_delim}{name}{self.inner_close_delim}"
+        return f"{self.tag_prefix}{self.open_delim}{name}{arg_str}{self.close_delim}{value}{closing}"
 
     def _parse_args(self, args_part: str) -> Dict[str, str]:
         """Parse args string into dict, respecting quoted values.
@@ -66,7 +72,9 @@ class TagUtility:
         return args
 
     def parse(self, text: str) -> List[Tag]:
-        """Parse tags from a string. Malformed tags (no matching </name>) are ignored."""
+        """Parse tags from a string. Malformed tags (no matching </name>) are ignored.
+         NO YOU STUPID IDIOT
+        """
         tags = []
         pos = 0
         text_len = len(text)
@@ -86,14 +94,23 @@ class TagUtility:
             # Extract header (between < and >)
             header = text[start + len(self.open_delim): end]
 
+            is_self_closing = bool(self.self_close_delim and header.endswith(self.self_close_delim))
+            if is_self_closing:
+                header = header[: -len(self.self_close_delim)].rstrip()
+
+            # NO YOU FUCKING IDIOT that's it I'm leaving your code for others to look and mock.
             # Skip closing tags like </name>
-            if header.startswith("</"):
+            # if header.startswith("</"):
+            if header.startswith(self.end_open_delim):
                 pos = end + 1
                 continue
 
+            # LLM NO BAKA
             # Parse name and args from header
-            if ":" in header:
-                name, args_part = header.split(":", 1)
+            # if ":" in header:
+            #     name, args_part = header.split(":", 1)
+            if self.sep in header:
+                name, args_part = header.split(self.sep, 1)
             else:
                 name, args_part = header, ""
             name = name.strip()
@@ -103,170 +120,128 @@ class TagUtility:
 
             # Parse args using regex-based parser
             args = self._parse_args(args_part)
+            if is_self_closing:
+                tags.append(Tag(name=name, args=args, value=None))
+                pos = end + len(self.close_delim)
+                continue
 
             # Find inner closing tag </name> after the >
             # This ensures the tag name matches the closing tag
             # The full closing tag is: inner_open_delim + name + inner_close_delim
             # Which with defaults gives: '</' + name + '>' = '</name>'
-            close_tag = self.inner_open_delim + name + self.inner_close_delim
+            close_tag = self.end_open_delim + name + self.end_close_delim
             inner_open = text.find(close_tag, end + 1)
-            if inner_open == -1:
-                # No matching closing tag - malformed, skip
-                pos = end + 1
-                continue
-
-            # Extract value between > and </name>
-            value = text[end + 1: inner_open].strip()
-
-            tags.append(Tag(name=name, args=args, value=value))
-
+            # if inner_open == -1:
+            #     # NO IT IS NOT MALFORMED YOU ASSHOLE
+            #     # No matching closing tag - malformed, skip
+            #     pos = end + 1
+            #     continue
             # Advance past this closing tag to find next
-            pos = inner_open + len(close_tag)  # past </name>
+            # pos = inner_open + len(close_tag)  # past </name>
+            # ONLY IF ASDFASDFASDFASDFASDF
+
+            if inner_open != -1:
+                value = text[end + len(self.close_delim) : inner_open].strip()
+                tags.append(Tag(name=name, args=args, value=value))
+                pos = inner_open + len(close_tag)
+            else:
+                tags.append(Tag(name=name, args=args, value=None))
+                pos = end + len(self.close_delim)
 
         return tags
 
-    def remove_tags(self, text: str, tag_names: Union[str, List[str]]) -> str:
-        """Remove specific tags from a string by tag name.
+#!blame gemini:
+    def _find_tag_span(self, text: str, pos: int):
+        """Return (kind, name, args_part, start, end, content_start, content_end, span_end) or None.
 
-        Args:
-            text: The input string containing tags
-            tag_names: A single tag name or list of tag names to remove
-
-        Returns:
-            The string with specified tags removed
+        kind is one of:
+          - 'close_tag': stray closing delimiter like </name>
+          - 'self_close': <name/> or <name:attrs/>
+          - 'standalone': <name> with no matching closing tag
+          - 'paired': <name>...</name>
         """
-        if isinstance(tag_names, str):
-            tag_names = [tag_names]
+        open_len = len(self.open_delim)
+        close_len = len(self.close_delim)
 
-        tag_names_set = set(tag_names)
-        result_parts = []
-        pos = 0
-        text_len = len(text)
+        start = text.find(self.open_delim, pos)
+        if start == -1:
+            return None
 
-        while pos < text_len:
-            # Find next opening < from pos
-            start = text.find(self.open_delim, pos)
-            if start == -1:
-                # No more tags, append rest and break
-                result_parts.append(text[pos:])
+        end = text.find(self.close_delim, start + open_len)
+        if end == -1:
+            return None
+
+        header = text[start + open_len : end]
+        if header.startswith(self.end_open_delim):
+            return ("close_tag", "", "", start, end + close_len, end + close_len, end + close_len, end + close_len)
+
+        is_self_closing = bool(self.self_close_delim and header.endswith(self.self_close_delim))
+        if is_self_closing:
+            header = header[: -len(self.self_close_delim)].rstrip()
+
+        sep = self.sep if self.sep in header else (":" if ":" in header else None)
+        if sep:
+            name, rest = header.split(sep, 1)
+            args_part = sep + rest
+        else:
+            name, args_part = header, ""
+        name = name.strip()
+        if not name:
+            return ("close_tag", "", "", start, end + close_len, end + close_len, end + close_len, end + close_len)
+
+        content_start = end + close_len
+        if is_self_closing:
+            return ("self_close", name, args_part, start, content_start, content_start, content_start, content_start)
+
+        close_tag = self.end_open_delim + name + self.end_close_delim
+        inner_open = text.find(close_tag, content_start)
+        if inner_open == -1:
+            return ("standalone", name, args_part, start, content_start, content_start, content_start, content_start)
+
+        return ("paired", name, args_part, start, content_start, content_start, inner_open, inner_open + len(close_tag))
+
+    def _rewrite_tags(self, text: str, transform) -> str:
+        """Walk spans in text; transform(kind, name, args_part, raw_tag, value) -> replacement or None."""
+        out, pos = [], 0
+        while True:
+            span = self._find_tag_span(text, pos)
+            if span is None:
+                out.append(text[pos:])
                 break
 
-            # Find closing > after start
-            end = text.find(self.close_delim, start + len(self.open_delim))
-            if end == -1:
-                # Malformed, append rest and break
-                result_parts.append(text[pos:])
-                break
+            kind, name, args_part, start, open_end, c_start, c_end, span_end = span
+            out.append(text[pos:start])
 
-            # Extract header (between < and >)
-            header = text[start + len(self.open_delim): end]
-
-            # Skip closing tags like </name>
-            if header.startswith("</"):
-                result_parts.append(text[pos:end + 1])
-                pos = end + 1
-                continue
-
-            # Parse name from header
-            if ":" in header:
-                name = header.split(":", 1)[0].strip()
+            if kind == "close_tag":
+                out.append(text[start:span_end])
             else:
-                name = header.strip()
+                raw_tag = text[start:span_end]
+                value = text[c_start:c_end] if kind == "paired" else None
+                replacement = transform(kind, name, args_part, raw_tag, value)
+                out.append(raw_tag if replacement is None else replacement)
 
-            # Find inner closing tag </name> after the >
-            close_tag = self.inner_open_delim + name + self.inner_close_delim
-            inner_open = text.find(close_tag, end + 1)
-            if inner_open == -1:
-                # No matching closing tag - malformed, keep as-is
-                result_parts.append(text[pos:end + 1])
-                pos = end + 1
-                continue
+            pos = span_end
+        return "".join(out)
 
-            # Check if this tag should be removed
-            if name in tag_names_set:
-                # Preserve text before the tag, then skip the entire tag
-                result_parts.append(text[pos:start])
-                pos = inner_open + len(close_tag)
-                continue
-            else:
-                # Keep this tag (including text before it)
-                result_parts.append(text[pos:inner_open + len(close_tag)])
-                pos = inner_open + len(close_tag)
-
-        return "".join(result_parts)
+    def remove_tags(self, text: str, tag_names: Union[str, List[str]]) -> str:
+        targets = {tag_names} if isinstance(tag_names, str) else set(tag_names)
+        if not targets:
+            return text
+        return self._rewrite_tags(text, lambda kind, name, *_: "" if name in targets else None)
 
     def rename_tags(self, text: str, rename_map: Dict[str, str]) -> str:
-        """Rename specific tags in a string.
-
-        Args:
-            text: The input string containing tags
-            rename_map: Dictionary mapping old tag names to new tag names
-
-        Returns:
-            The string with specified tags renamed
-        """
         if not rename_map:
             return text
 
-        result_parts = []
-        pos = 0
-        text_len = len(text)
+        def _rename(kind, name, args_part, _raw, value):
+            new_name = rename_map.get(name)
+            if new_name is None:
+                return None
+            head = f"{self.open_delim}{new_name}{args_part}"
+            if kind == "self_close":
+                return f"{head}{self.self_close_delim}{self.close_delim}"
+            if kind == "standalone":
+                return f"{head}{self.close_delim}"
+            return f"{head}{self.close_delim}{value}{self.end_open_delim}{new_name}{self.end_close_delim}"
 
-        while pos < text_len:
-            # Find next opening < from pos
-            start = text.find(self.open_delim, pos)
-            if start == -1:
-                # No more tags, append rest and break
-                result_parts.append(text[pos:])
-                break
-
-            # Find closing > after start
-            end = text.find(self.close_delim, start + len(self.open_delim))
-            if end == -1:
-                # Malformed, append rest and break
-                result_parts.append(text[pos:])
-                break
-
-            # Extract header (between < and >)
-            header = text[start + len(self.open_delim): end]
-
-            # Skip closing tags like </name>
-            if header.startswith("</"):
-                result_parts.append(text[pos:end + 1])
-                pos = end + 1
-                continue
-
-            # Parse name and args from header
-            if ":" in header:
-                name, args_part = header.split(":", 1)
-            else:
-                name, args_part = header, ""
-            name = name.strip()
-
-            # Find inner closing tag </name> after the >
-            close_tag = self.inner_open_delim + name + self.inner_close_delim
-            inner_open = text.find(close_tag, end + 1)
-            if inner_open == -1:
-                # No matching closing tag - malformed, keep as-is
-                result_parts.append(text[pos:end + 1])
-                pos = end + 1
-                continue
-
-            # Check if this tag should be renamed
-            if name in rename_map:
-                new_name = rename_map[name]
-                # Rebuild the tag with new name
-                # Opening tag
-                new_open = f"{self.open_delim}{new_name}{args_part}{self.close_delim}"
-                # Closing tag
-                new_close = f"{self.inner_open_delim}{new_name}{self.inner_close_delim}"
-                # Value between tags
-                value = text[end + 1:inner_open]
-                result_parts.append(text[pos:start] + new_open + value + new_close)
-            else:
-                # Keep as-is
-                result_parts.append(text[pos:inner_open + len(close_tag)])
-
-            pos = inner_open + len(close_tag)
-
-        return "".join(result_parts)
+        return self._rewrite_tags(text, _rename)
