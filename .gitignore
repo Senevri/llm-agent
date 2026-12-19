@@ -12,3 +12,4 @@ llm_repl.yaml
 .repl_history
 .python-version
 .llm*.json
+.roo/
