@@ -84,9 +84,7 @@ class ProfileWorker(threading.Thread):
             or "<user_input>" not in prompt):
             logger.warning("Using fallback profiler prompt (template missing or malformed)")
             # Ensure all placeholders are injected
-            prompt = self.repl.prompt_gen.generate_prompt(
-                "fallback",
-                profile = {"snippets": [{"worker": (
+            prompt = (
                 "You are a profiling agent. Maintain a structured JSON profile of the user using only the evidence in the current user message.\n"
                 "Current profile:\n<profile_json>\n"
                 "User message this turn (the ONLY new evidence you may use):\n<<<\n<user_input>\n>>>\n"
@@ -97,7 +95,6 @@ class ProfileWorker(threading.Thread):
                 "- Return the complete updated profile as valid JSON.\n"
                 "- Do not include markdown fences, explanations, or commentary.\n"
                 "- If there are no profile updates, return the existing profile unchanged."
-            )}]}
             )
 
         logger.info(f"Sending profile update request for input: {latest.user_input[:50]}...")
