@@ -13,9 +13,7 @@ from llm_utils import normalize_messages, robust_json_extract, _role
 
 DEFAULT_PROFILE_PATH=Path(".llm_user_profile.json")
 DEFAULT_PROFILE_GIST=Path("llm_user_profile_gist.json")
-logger = setup_logging("UserProfileManager", colors=True)
-logger.setLevel(logging.WARNING)
-
+logger = setup_logging("UserProfileManager", colors=True, level="WARNING")
 
 class ProfileError(Exception):
     """Errors related to user profile management."""

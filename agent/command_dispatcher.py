@@ -3,10 +3,9 @@ from typing import Dict, Callable, Any
 import logging
 import os
 from custom_logger import setup_logging
-logger = setup_logging("CommandDispatcher")
-if os.getenv("DEBUG") == "true":
-    logger.setLevel(logging.DEBUG)
-logger.setLevel(logging.ERROR)
+target_level = logging.DEBUG if os.getenv("DEBUG") == "true" else logging.ERROR
+
+logger = setup_logging("CommandDispatcher", level=target_level)
 
 class CommandDispatcher:
     def __init__(self, repl):

@@ -687,6 +687,8 @@ class LLMRepl:
             context_target = min(context_target, self.api.usage.remaining_tpm)
             # Need a new percent.
             usage_pct = 100.0 * self.api.usage.last_prompt_tokens / context_target
+            # context_target accounts for pending content so snapshot is NG.
+            # usage_pct = 100.0 * estimate_tokens(snapshot) / context_target
 
         plan = compressor.plan(
             snapshot,
@@ -1688,7 +1690,7 @@ def main() -> int:
     args = parser.parse_args()
 
     if args.debug:
-        logger.setLevel(logging.DEBUG)
+        logger.set_console_level("DEBUG")
         logger.debug("Debug logging enabled")
 
     try:

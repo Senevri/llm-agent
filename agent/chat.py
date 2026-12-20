@@ -111,8 +111,13 @@ class LLMChat:
             for message in messages:
                 if isinstance(message, Message):
                     content = message.content
+                    role = message.role
                 else:
                     content = message.get("content")
+                    role = message.get("role")
+
+                if role == "system":
+                    continue
                 if content:
                     parsed_tags = util.parse(content)
                     tags.extend(parsed_tags)
@@ -122,7 +127,7 @@ class LLMChat:
                 if tag.name == "ignore":
                     continue
                 if tag.name == "remember":
-                    # Use tag.args.get("id") since id is stored in args, not kwargs
+                    # Use tag.args.get("id") since id is fstored in args, not kwargs
                     mem_id = tag.args.get("id")
                     # Extract tags from tag args (comma-separated)
                     tags_str = tag.args.get("tags", "")
@@ -513,7 +518,7 @@ class LLMChat:
 
             # Pending input has to be kept intact
             with state._state_lock:
-                if message:
+                if messages_to_persist:
                     self.messages.extend(messages_to_persist)
                 current_messages = list(self.messages)
 

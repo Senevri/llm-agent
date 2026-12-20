@@ -30,8 +30,8 @@ import yaml
 from pathlib import Path
 
 import logging
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
-logger = logging.getLogger(__name__)
+from custom_logger import setup_logging
+logger = setup_logging(__name__, level=logging.INFO)
 
 
 class Tag:
@@ -371,7 +371,7 @@ class TagMemory:
 
 if __name__ == "__main__":
     from pprint import pprint
-    logger.setLevel(logging.DEBUG)
+    logger.set_console_level(logging.DEBUG)
 
     test_file = r"E:\docker\llm-agent\workspace\repl_messages\repl_messages-20261103_013834.yaml"
     messages = yaml.safe_load(open(test_file, encoding="utf-8")) or []
