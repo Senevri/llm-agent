@@ -153,7 +153,6 @@ class LLMChat:
                             mem_id = generate_short_id()
                         # ELSE WE FUCKING REMEMBER IT.
 
-
                     mem = Memory(id=mem_id, content=tag.value, tags=mem_tags)
                     self.memories.create(mem)
                     if mem and mem.content and mem.tags:
@@ -194,6 +193,8 @@ class LLMChat:
             # We rename them to innocuous tags instead of removing entirely to preserve context
             processed_tag_names = ["remember", "forget", "update"]
             for message in messages:
+                if dict(message).get("role") == "system":
+                    continue
                 is_obj = False
                 if isinstance(message, Message):
                     content = message.content
