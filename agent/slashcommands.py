@@ -855,8 +855,12 @@ def load_config(repl, *args, **kwargs) -> Optional[LLMBackend] :
             repl.aliases[k] = Script(repl, cmd, script)
         else:
             repl.aliases[k] = v
+
     if not os.getenv("DEBUG", "false").lower() == "true":
-        repl.api.logger.setLevel(logger.level)
+        repl.api.logger.set_console_level(logger.level)
+    else:
+        repl.api.logger.set_console_level("DEBUG")
+
     repl.backend = repl.api.name
     repl.current_role = conf.get("role", repl.current_role)
     return repl.api

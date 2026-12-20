@@ -39,14 +39,6 @@ from uimessage import UIMessageQueue
 #from requests.exceptions import HTTPError
 from timeit import default_timer as timer
 
-logging.getLogger("httpx").setLevel(logging.WARNING)
-logging.getLogger("httpx2").setLevel(logging.WARNING)
-logging.getLogger("httpcore").setLevel(logging.WARNING)
-logging.getLogger("httpcore2").setLevel(logging.WARNING)
-logging.getLogger("requests").setLevel(logging.WARNING)
-logging.getLogger("openai").setLevel(logging.WARNING)
-# logging.getLogger("profileworker").setLevel(logging.WARNING)
-
 from chat import LLMChat
 
 
@@ -120,33 +112,38 @@ my_loggers = [logger,
               setup_logging("UnifiedAgent"),
               setup_logging("ChatHelpers"),
               setup_logging("Responses"),
+              setup_logging("Backend"),
               # Add any that break gui
               ]
-_log_fmt = None
-for _lg in my_loggers:
-    for h in list(_lg.handlers):
-        if isinstance(h, logging.StreamHandler) and not isinstance(h, logging.FileHandler):
-            _log_fmt = h.formatter
-            _lg.removeHandler(h)
-        elif isinstance(h, LogQueueHandler):
-            _lg.removeHandler(h)
 
-if not _log_fmt:
-    format_str = '%(asctime)s - %(levelname)s - %(name)s - %(message)s'
-    _log_fmt = logging.Formatter(format_str)
-# 3. Add the thread-safe queue handler for console output (prevents prompt_toolkit garbling)
-_log_queue = queue.Queue()
-_log_handler = LogQueueHandler(_log_queue)
-_log_handler.setFormatter(_log_fmt)
-for _lg in my_loggers:
-    _lg.addHandler(_log_handler)  # __getattr__ cleanly delegates this to the underlying logger
+def _init_loggers(my_loggers):
+    _log_fmt = None
+    for _lg in my_loggers:
+        for h in list(_lg.handlers):
+            if isinstance(h, logging.StreamHandler) and not isinstance(h, logging.FileHandler):
+                _log_fmt = h.formatter
+                _lg.removeHandler(h)
+            elif isinstance(h, LogQueueHandler):
+                _lg.removeHandler(h)
 
-# 4. Start the listener
-_log_listener = LogQueueListener(_log_queue, _log_fmt)
-try:
-    _log_listener.start()
-except Exception as e:
-    sys.stderr.write(f"Warning: could not start log listener: {e}\n")
+    if not _log_fmt:
+        format_str = '%(asctime)s - %(levelname)s - %(name)s - %(message)s'
+        _log_fmt = logging.Formatter(format_str)
+    # 3. Add the thread-safe queue handler for console output (prevents prompt_toolkit garbling)
+    _log_queue = queue.Queue()
+    _log_handler = LogQueueHandler(_log_queue)
+    _log_handler.setFormatter(_log_fmt)
+    for _lg in my_loggers:
+        _lg.addHandler(_log_handler)  # __getattr__ cleanly delegates this to the underlying logger
+
+    # 4. Start the listener
+    _log_listener = LogQueueListener(_log_queue, _log_fmt)
+    try:
+        _log_listener.start()
+    except Exception as e:
+        sys.stderr.write(f"Warning: could not start log listener: {e}\n")
+
+_init_loggers()
 
 def _stop_log_listener() -> None:
     try:

@@ -8,7 +8,6 @@ import logging
 from custom_logger import setup_logging
 logger = setup_logging(__name__, level="WARNING", colors=True)
 exc_logger = setup_logging("ExceptionLogger", level="ERROR")
-logger.setLevel(logging.WARNING)
 
 #from llm_repl import LLMRepl
 

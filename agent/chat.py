@@ -22,12 +22,6 @@ from custom_logger import setup_logging
 logger = setup_logging(level="DEBUG", colors=True)
 exc_logger = setup_logging("ExceptionLogger", level="ERROR")
 
-logging.getLogger("httpx").setLevel(logging.WARNING)
-logging.getLogger("httpx2").setLevel(logging.WARNING)
-logging.getLogger("httpcore").setLevel(logging.WARNING)
-logging.getLogger("requests").setLevel(logging.WARNING)
-logging.getLogger("openai").setLevel(logging.WARNING)
-
 from pathlib import Path
 
 from pprint import pformat

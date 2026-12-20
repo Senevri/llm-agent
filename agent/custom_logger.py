@@ -59,6 +59,23 @@ if platform.system() == "Windows":
 
 class LoggerWrap:
     FORMAT = '%(asctime)s - %(levelname)s - %(name)s - %(message)s'
+    DATEFMT = "%H:%M:%S"
+
+    def _default_formatter(self) -> logging.Formatter:
+        return logging.Formatter(self.FORMAT, datefmt=self.DATEFMT)
+
+    def _handlers(self, predicate) -> list[logging.Handler]:
+        return [h for h in self._logger.handlers if predicate(h)]
+
+    def _attach_file_handler(self, log_dir: Path, filename: str, formatter, level: int) -> Path:
+        log_dir = Path(log_dir)
+        log_dir.mkdir(parents=True, exist_ok=True)
+        log_path = log_dir / filename
+        fh = logging.FileHandler(log_path, encoding="utf-8")
+        fh.setFormatter(formatter)
+        fh.setLevel(level)
+        self._logger.addHandler(fh)
+        return log_path
 
     def __init__(self, name: str = "UnifiedAgent", level: LevelLike = "INFO",
                  log_dir: Optional[Path] = None, file_level: LevelLike = "DEBUG", colors: bool = False):
@@ -66,30 +83,46 @@ class LoggerWrap:
         self._logger.propagate = False
         console_level = _to_level(level)
         file_lvl = _to_level(file_level)
-        # Logger passes the union; handlers do the real filtering.
         self._logger.setLevel(min(console_level, file_lvl))
-        default_fmt = logging.Formatter(self.FORMAT, datefmt="%H:%M:%S")
-        if colors:
-            fmt = SimpleColorFormatter(self.FORMAT, datefmt="%H:%M:%S")
-        else:
-            fmt = default_fmt
 
-        if not any(_is_console(h) for h in self._logger.handlers):
-            sh = logging.StreamHandler()
-            sh.setFormatter(fmt)
+        sh = self.set_colors(colors)
+        if sh:
             sh.setLevel(console_level)
             self._logger.addHandler(sh)
 
-        if not any(_is_file(h) for h in self._logger.handlers):
-            log_dir = Path(log_dir) if log_dir else Path.cwd() / "logs"
-            log_dir.mkdir(parents=True, exist_ok=True)
+        if not self._handlers(_is_file):
             stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-            log_path = log_dir / f"{name}_{stamp}.log"
-            fh = logging.FileHandler(log_path, encoding="utf-8")
-            fh.setFormatter(default_fmt)
-            fh.setLevel(file_lvl)
-            self._logger.addHandler(fh)
+            log_path = self._attach_file_handler(
+                log_dir or (Path.cwd() / "logs"),
+                f"{name}_{stamp}.log",
+                self._default_formatter(),
+                file_lvl,
+            )
             self._logger.info("%s logging initialized at %s", name, log_path)
+
+    def set_colors(self, colors: bool):
+        fmt = SimpleColorFormatter(self.FORMAT, datefmt=self.DATEFMT) if colors else self._default_formatter()
+        console_handlers = self._handlers(_is_console)
+        if not console_handlers:
+            sh = logging.StreamHandler()
+            sh.setFormatter(fmt)
+            return sh
+        for h in console_handlers:
+            h.setFormatter(fmt)
+
+    def set_log_dir(self, new_log_dir: Path) -> None:
+        old = self._handlers(_is_file)
+        prev = old[0] if old else None
+        for h in old:
+            self._logger.removeHandler(h)
+            h.close()
+
+        filename = Path(prev.baseFilename).name if prev else f"{self._logger.name}_{datetime.now():%Y%m%d_%H%M%S}.log"
+        formatter = prev.formatter if prev and prev.formatter else self._default_formatter()
+        level = prev.level if prev else logging.DEBUG
+
+        log_path = self._attach_file_handler(new_log_dir, filename, formatter, level)
+        self._logger.info("Log directory changed. Now logging to %s", log_path)
 
     def __getattr__(self, name: str):
         return getattr(self._logger, name)
@@ -117,22 +150,6 @@ class LoggerWrap:
     def log_dir(self) -> Optional[Path]:
         return self.log_file.parent if self.log_file else None
 
-    def set_log_dir(self, new_log_dir: Path) -> None:
-        new_log_dir = Path(new_log_dir)
-        new_log_dir.mkdir(parents=True, exist_ok=True)
-
-        old = [h for h in self._logger.handlers if _is_file(h)]
-        for h in old:
-            self._logger.removeHandler(h)
-            h.close()
-
-        filename = Path(old[0].baseFilename).name if old else \
-            f"{self._logger.name}_{datetime.now():%Y%m%d_%H%M%S}.log"
-        fh = logging.FileHandler(new_log_dir / filename, encoding="utf-8")
-        fh.setFormatter(old[0].formatter if old else logging.Formatter(self.FORMAT))
-        fh.setLevel(old[0].level if old else logging.DEBUG)   # keep the file's own level
-        self._logger.addHandler(fh)
-        self._logger.info("Log directory changed. Now logging to %s", fh.baseFilename)
 
 class LoggerFactory:
     loggers = {}
@@ -142,17 +159,34 @@ class LoggerFactory:
 
     def get_logger(
             self, name: str = "UnifiedAgent",
-            level: str = "INFO",
+            level: LevelLike = "INFO",
             log_dir: Optional[Path] =
             None,
             colors: bool = False) -> LoggerWrap:
-        if name not in self.loggers:
+
+        logger = self.loggers.get(name, None)
+        if not logger:
             self.loggers[name] = LoggerWrap(name=name, level=level, log_dir=log_dir, colors=colors)
-        return self.loggers[name]
+            logger = self.loggers[name]
+        else:
+            if level != "INFO":
+                logger.set_console_level(level)
+            if colors:
+                logger.set_colors(colors)
+            if log_dir:
+                logger.set_log_dir(log_dir)
+
+        return logger
 
 factory = LoggerFactory()
 
-def setup_logging(name: str = "UnifiedAgent", prefix: str = "", level: str = "INFO", log_dir: Optional[Path] = None, colors: bool = False) -> LoggerWrap:
+def setup_logging(
+        name: str = "UnifiedAgent",
+        prefix: str = "",
+        level: LevelLike = "INFO",
+        log_dir: Optional[Path] = None,
+        colors: bool = False
+        ) -> LoggerWrap:
     return factory.get_logger(name=f"{prefix}{name}", level=level, log_dir=log_dir, colors=colors)
 
 logging.getLogger("httpx").setLevel(logging.WARNING)
