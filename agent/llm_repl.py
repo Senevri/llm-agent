@@ -143,15 +143,19 @@ def _init_loggers(my_loggers):
     except Exception as e:
         sys.stderr.write(f"Warning: could not start log listener: {e}\n")
 
-_init_loggers()
 
-def _stop_log_listener() -> None:
-    try:
-        _log_listener.stop()
-        _log_listener.join(timeout=2.0)
-    except Exception as ex:
-        sys.stderr.write(str(ex))
+    def _stop_log_listener() -> None:
+        try:
+            _log_listener.stop()
+            _log_listener.join(timeout=2.0)
+        except Exception as ex:
+            sys.stderr.write(str(ex))
 
+    return _stop_log_listener
+
+
+
+_stop_log_listener = _init_loggers(my_loggers)
 
 
 

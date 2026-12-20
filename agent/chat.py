@@ -551,8 +551,9 @@ class LLMChat:
 
             if not current_messages:
                 logger.error("WHY AM I HERE JUST TO SUFFER?")
-                logger.
-                exit(1)
+                import traceback
+                traceback.print_stack()
+                raise RuntimeError("Message history unexpectedly empty")
 
             #Feels wasteful to not return something
             self.agent_active = True
