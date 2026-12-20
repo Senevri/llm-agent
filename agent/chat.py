@@ -127,7 +127,10 @@ class LLMChat:
                 if tag.name == "ignore":
                     continue
                 if tag.name == "remember":
-                    # Use tag.args.get("id") since id is fstored in args, not kwargs
+                    if not tag.value:
+                        logger.warning(f"Malformed remember tag? {tag}")
+                        continue
+                    # Use tag.args.get("id") since id is stored in args, not kwargs
                     mem_id = tag.args.get("id")
                     # Extract tags from tag args (comma-separated)
                     tags_str = tag.args.get("tags", "")
@@ -150,14 +153,20 @@ class LLMChat:
                             mem_id = generate_short_id()
                         # ELSE WE FUCKING REMEMBER IT.
 
+
                     mem = Memory(id=mem_id, content=tag.value, tags=mem_tags)
                     self.memories.create(mem)
-                    logger.debug(f"Created memory: {mem.id} = {mem.content[:50]}... (tags: {mem.tags})")
+                    if mem and mem.content and mem.tags:
+                        logger.debug(f"Created memory: {mem.id} = {mem.content[:50]}... (tags: {mem.tags})")
+                    else:
+                        logger.error(f"ERROR: {mem_id=}, {tag.value=}, {mem_tags=}")
 
                 elif tag.name == "update":
                     mem_id = tag.args.get("id")
                     memory = self.memories.find(mem_id)
                     if memory:
+                        if memory.content == tag.value:
+                            continue
                         # Update content
                         memory.content = tag.value
                         # Update tags if provided

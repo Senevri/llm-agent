@@ -9,7 +9,7 @@ from functools import wraps
 from git import Repo
 
 from custom_logger import setup_logging
-logger = setup_logging(__name__)
+logger = setup_logging(__name__, level="WARNING")
 
 SOURCE_DIR = Path(__file__).parent.resolve()
 

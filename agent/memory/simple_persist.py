@@ -200,6 +200,8 @@ class SimpleMemory:
     def forget(self, memory_id: str) -> bool:
         for memory in self._memories:
             if memory.id == memory_id:
+                if not memory.active:
+                    return True
                 memory.active = False
                 self.save()
                 return True
