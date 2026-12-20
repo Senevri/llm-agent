@@ -75,12 +75,20 @@ OAI_ALLOWED_KEYS = [
         "role, content, name, tool_calls, tool_call_id, refusal, audio, function_call".split(",")
         ]
 
+# TODO: consider dataclass
+@dataclass
+class Content:
+    value: Any
+    def __repr__(self):
+        return str(self.value)
+
 
 # TODO: Migrate messages from plain dicts to this dataclass
 @dataclass
 class Message:
     role: str
-    content: str # | list[dict] | None
+    # TODO: image content? list content?
+    content: str | Content # | list[dict] | None
     timestamp: float = field(default_factory=time.time)
     send_time: float | None = None
     params: dict = field(default_factory=dict)
@@ -95,11 +103,32 @@ class Message:
             "timestamp": self.timestamp,
             "send_time": self.send_time,
             "params": self.params,
+            **self._extra_fields(),
         }
+
+    def _extra_fields(self):
+        return {}
 
     # slower, compatible
     def __iter__(self):
         return iter(self.to_dict().items())
+
+@dataclass
+class OpenAIMessage(Message):
+    name: str | None = None
+    tool_calls: list = field(default_factory=list)
+    tool_call_id: str | None = None
+    refusal: str | None = None
+    audio: str | None = None # Base64! How cool!
+
+    def _extra_fields(self):
+        return {
+            "name": self.name,
+            "tool_calls": self.tool_calls,
+            "tool_call_id": self.tool_call_id,
+            "refusal": self.refusal,
+            "audio": self.audio
+        }
 
 
 def _normalize_message_to_openai_dict(message: dict, extra_keys = []) -> dict:

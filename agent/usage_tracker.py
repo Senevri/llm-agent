@@ -10,7 +10,10 @@ from typing import Optional
 import logging
 from custom_logger import setup_logging
 
-logger = setup_logging("usage_tracker")
+
+# Note: Woefully underutilized
+
+logger = setup_logging("usage_tracker", level="WARNING")
 exc_logger = setup_logging("ExceptionLogger", level="ERROR")
 
 
@@ -56,6 +59,7 @@ class UsageTracker:
     def set_usage_limits(self, tokens_per_minute=None, requests_per_second=None):
         self.tokens_per_minute = tokens_per_minute
         self.requests_per_second = requests_per_second
+        logger.info(f"Usage limits set to {tokens_per_minute=}, {requests_per_second=}")
 
     def _prune(self, now: float) -> None:
         cutoff = now - self.WINDOW_SECONDS
@@ -88,8 +92,10 @@ class UsageTracker:
         self.calls += 1
         self.last_prompt_tokens = p
         self.last_call_timestamp = now
-        self.per_turn.append({"turn": turn, "prompt": p, "completion": c, "ts": now})
+        _per_turn = {"turn": turn, "prompt": p, "completion": c, "ts": now}
+        self.per_turn.append(_per_turn)
         self._window.append((now, p, c))
+        logger.info(_per_turn)
         self._prune(now)
 
 

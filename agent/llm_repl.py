@@ -663,7 +663,11 @@ class LLMRepl:
         return "\n".join(sections)
 
 
-    def _trim_context(self, force: bool = False, context_limit=None) -> None:
+    def _trim_context(
+            self,
+            force: bool = False,
+            context_limit=None,
+            context_target=None) -> None:
         # First, swapt prompt to tiny.
         self.current_role = "tiny_repl"
         with self._state_lock:
@@ -675,9 +679,17 @@ class LLMRepl:
         context_limit = context_limit or self.api.context_limit
         if not context_limit:
             context_limit = 8192
+        if not context_target:
+            usage_pct=getattr(self.api.usage, "context_pct", 0.0) or 0.0
+
+        else:
+            context_target = min(context_target, self.api.usage.remaining_tpm)
+            # Need a new percent.
+            usage_pct = 100.0 * self.api.usage.last_prompt_tokens / context_target
+
         plan = compressor.plan(
             snapshot,
-            usage_pct=getattr(self.api.usage, "context_pct", 0.0) or 0.0,
+            usage_pct=usage_pct,
             chat_context_limit=context_limit,
             chat_backend=getattr(self.api, "backend", ""),
             force=force,

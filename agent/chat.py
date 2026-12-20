@@ -87,7 +87,7 @@ class LLMChat:
         return total_bytes
 
 
-    def _missing_memories(self, messages):
+    def _missing_memories(self, messages:list) -> Message | None:
         util = TagUtility()  # Underscore delimiter avoids colon in header parsing
 
         # Check for missing memories that should be re-injected
@@ -106,17 +106,13 @@ class LLMChat:
         return None
 
 
-    def _process_memories(self, messages: list):
+    def _process_memories(self, messages: list, append_missing=True):
         """Process memory tags in messages: inject missing memories, handle remember/forget tags."""
         util = TagUtility()  # Underscore delimiter avoids colon in header parsing
         out_msg = []
         tags = []
 
         try:
-            # Check for missing memories that should be re-injected
-            missing = self.memories.check_missing_memories(messages)
-            logger.debug(f"Missing memories: {missing}")
-
             # Find all memory tags in messages
             for message in messages:
                 if isinstance(message, Message):
@@ -128,9 +124,6 @@ class LLMChat:
                     tags.extend(parsed_tags)
             logger.debug(f"Found tags: {tags}")
 
-            for tag in tags:
-                if tag.name == "ignore":
-                    continue
             for tag in tags:
                 if tag.name == "ignore":
                     continue
@@ -193,26 +186,27 @@ class LLMChat:
             # We rename them to innocuous tags instead of removing entirely to preserve context
             processed_tag_names = ["remember", "forget", "update"]
             for message in messages:
+                is_obj = False
                 if isinstance(message, Message):
                     content = message.content
-                    if content:
-                        # Rename processed tags to inert versions
-                        new_content = util.rename_tags(content, {
-                            "remember": "memory",
-                            "forget": "forgetting",
-                            "update": "memory"
-                        })
-                        message.content = new_content
+                    is_obj = True
                 else:
                     content = message.get("content")
-                    if content:
-                        new_content = util.rename_tags(content, {
-                            "remember": "memory",
-                            "forget": "forgetting",
-                            "update": "memory"
-                        })
+
+                if content:
+                    # Rename processed tags to inert versions
+                    new_content = util.rename_tags(content, {
+                        "remember": "memory",
+                        "forget": "forgetting",
+                        "update": "memory"
+                    })
+
+                    if is_obj:
+                        message.content = new_content
+                    else:
                         message["content"] = new_content
 
+            # memory check doesn't care about tags
             missing_memories = self._missing_memories(messages)
 
         except Exception as e:
@@ -220,21 +214,25 @@ class LLMChat:
             # Don't let memory processing break the conversation
             # Return original messages on failure
             return messages
-
         if missing_memories:
-            messages.append(missing_memories)
+            if not append_missing:
+                return [missing_memories]
+            if dict(messages[-1]).get("role") == "user":
+                messages.insert(-1, missing_memories)
+            else:
+                messages.append(missing_memories)
         return messages
 
 
-    def _run_send_message(self, state, start_time=time.time()):
-        current_messages = list(self.messages)
+    def _run_send_message(self, state, current_messages, start_time=time.time()):
+
         # Start timing the entire turn (includes tool calls and retries)
         SEND_TIMEOUT = 60
 
         # Let's mark that the message was sent
         use_bytes = self.check_all_context_use(self.state)
         state.ui_messages.post(
-            f"\n[dim]Thinking...   ({use_bytes} bytes, {estimate_tokens(self.messages)} tokens)[/dim]")
+            f"\n[dim]Thinking...   ({use_bytes} bytes, {estimate_tokens(current_messages)} tokens)[/dim]")
         if state.status == "stop":
             state.ui_messages.post(f"[orange]Stopped[/orange]")
             self.agent_active = False
@@ -243,52 +241,6 @@ class LLMChat:
         state.no_reply = False
 
         try:
-            with state._jobs_lock:
-                job_updates = state.collect_job_updates()
-                if job_updates != "Updates from background processes:\n":
-                    # basic guard.
-                    if estimate_tokens([Message("user", job_updates)]) > state.api.context_limit:
-                        Path("job_updates.dump.txt").resolve().write_text(
-                            job_updates, encoding="utf-8", errors="replace")
-                        job_updates = ("Job updates too long, truncated, full output dumped to job_updates.dump.txt: "
-                                       + job_updates[-2000:])
-                    current_messages.append(Message("system", job_updates).to_dict())
-
-            # json.dumps(self.tool_schemas) # defensive validation
-            # TODO: Who owns tools and tool schemas?
-            assert len(state.tool_schemas) > 0
-            # This seems like a debug of some sort
-            for msg in current_messages[-6:]:
-                state.ui_messages.post(msg["role"], repr(msg.get("content", ""))[:100])
-            with self._state_lock:
-                next_inputs = state._drain_pending_inputs()
-            if next_inputs:
-                for next_input in next_inputs.values():
-                    if not isinstance(next_input, Message):
-                        message = {"role": "user", "content": next_input}
-                    else:
-                        message = next_input.to_dict()
-                    content = message.get("content", "")
-                    if not content:
-                        return {}
-                    self.messages.append(message)
-                    current_messages.append(message)
-                    state.ui_messages.post(f'[dim][i]"{content}"[/dim]')
-                    self.message_logger.info(f"User      - {message}")
-                    if state.worker:
-                        state.worker.profile_update.append(next_input)
-
-
-
-            ## --- Memory check and insertion ----------------------------------
-
-            try:
-                current_messages = self._process_memories(current_messages)
-            except Exception as e:
-                logger.exception(f"Memory processing failed, continuing without: {e}" , exc_info=True)
-                state.ui_messages.post(f"[red]Memory processing error: {e}[/red]")
-            self.agent_active = True
-
             ## --- PRIMARY CHAT COMPLETION CALL --------------------------------
             response = request_chat_completion(state,
                 current_messages,
@@ -361,7 +313,6 @@ class LLMChat:
 
                 with self._state_lock:
                     self.messages.extend(tool_results)
-                current_messages.extend(tool_results)
 
                 # Loop: call completion again with tool results
                 # return self._run_send_message(state)  # Recursive call to continue the loop
@@ -433,7 +384,7 @@ class LLMChat:
 
 
 
-    def _handle_compress(self,  state):
+    def _handle_compress(self,  state, pending_tokens):
         endpoint = getattr(state.api, "endpoint", None)
         if not endpoint:
             return
@@ -447,12 +398,13 @@ class LLMChat:
 
         # Implementing just this for now
         if strategy == "threshold":
+            effective_target = int(target) - pending_tokens if target else None
             if estimate_tokens(state.messages) >= int(threshold):
                 # TODO: Don't think this is really great here,
-                # Need to rewrite trim_context for better parametrization/options
-                self.needs_trim = True
-
-
+                self.state._trim_context(
+                    context_limit = threshold,
+                    context_target=effective_target
+                    )
 
 
     def send_message(self):
@@ -503,6 +455,9 @@ class LLMChat:
                     with state._state_lock:
                         state.input_queue.put(Message("user", next_input))
 
+            pending_input = []
+            messages_to_persist = []
+
             # Warn in loop
             if self.api.usage.context_pct >= 80.0 and not self.warning_sent:
                 # warn llm.
@@ -520,15 +475,94 @@ class LLMChat:
                     raise e
 
                 state.ui_messages.post(f"[dim]warning - {self.api.usage.summary()}[/dim]", kind="rule")
-                with state._state_lock:
-                    self.messages.append({"role": "system", "content": warning})
+                # TODO like just switch to Message objects? Normalize = no issue.
+                warn_msg = {"role": "system", "content": warning}
+                pending_input.append(warn_msg)
+                messages_to_persist.append(warn_msg)
                 self.warning_sent = True
 
-            self._handle_compress(state)
+            with state._jobs_lock:
+                job_updates = state.collect_job_updates()
+            if job_updates != "Updates from background processes:\n":
+                # basic guard.
+                if estimate_tokens([Message("user", job_updates)]) > state.api.context_limit:
+                    Path("job_updates.dump.txt").resolve().write_text(
+                        job_updates, encoding="utf-8", errors="replace")
+                    job_updates = ("Job updates too long, truncated, full output dumped to job_updates.dump.txt: "
+                                    + job_updates[-2000:])
+                pending_input.append(Message("system", job_updates).to_dict())
+
+            # json.dumps(self.tool_schemas) # defensive validation
+            # TODO: Who owns tools and tool schemas?
+            assert len(state.tool_schemas) > 0
+            # This seems like a debug of some sort
+            # for msg in current_messages[-6:]:
+            #     state.ui_messages.post(msg["role"], repr(msg.get("content", ""))[:100])
+            message = None
+            with self._state_lock:
+                next_inputs = state._drain_pending_inputs()
+            if next_inputs:
+                for next_input in next_inputs.values():
+                    if not isinstance(next_input, Message):
+                        message = {"role": "user", "content": next_input}
+                    else:
+                        message = next_input.to_dict()
+                    content = message.get("content", "")
+                    if not content:
+                        return {}
+                    pending_input.append(message)
+                    messages_to_persist.append(message)
+                    state.ui_messages.post(f'[dim][i]"{content}"[/dim]')
+                    self.message_logger.info(f"User      - {message}")
+                    if state.worker:
+                        state.worker.profile_update.append(next_input)
+
+            # Pending input has to be kept intact
+            with state._state_lock:
+                if message:
+                    self.messages.extend(messages_to_persist)
+                current_messages = list(self.messages)
+
+            # Current messages is not now behind state lock, which is useful.
+
+            ## --- Memory check and insertion ----------------------------------
+            token_delta = 0
+            missing_memories = []
+            try:
+                # Memories may go over 'budget' but that's the cost of doing business.
+                # Wait, I can try something...
+                missing_memories = self._missing_memories(current_messages)
+
+                # Slightly off but gonna be close enough.
+                token_delta = estimate_tokens(missing_memories) if missing_memories else 0
+
+            except Exception as e:
+                logger.exception(f"Memory processing failed, continuing without: {e}" , exc_info=True)
+                state.ui_messages.post(f"[red]Memory processing error: {e}[/red]")
+            self.agent_active = True
+
+            ## --- Pre-compress to not trash token limits if any apply ---------
+
+            self._handle_compress(
+                state,
+                pending_tokens=estimate_tokens(pending_input) + token_delta
+                )
+            with state._state_lock:
+                current_messages = list(self.messages)
+
+            ## --- reinsert compressed-away memories ---------------------------
+            # I think if user message is not most recent, might confuse llm. Alas.
+            current_messages.extend(pending_input)
+            current_messages = self._process_memories(current_messages)
+
+            if not current_messages:
+                logger.error("WHY AM I HERE JUST TO SUFFER?")
+                logger.
+                exit(1)
 
             #Feels wasteful to not return something
             self.agent_active = True
-            result = self._run_send_message(state, start_time=start_time)
+            result = self._run_send_message(state, current_messages, start_time=start_time)
             if result:
                 start_time = result.get("start_time", time.time())
                 if result.get("content", "").startswith("API Error"): break

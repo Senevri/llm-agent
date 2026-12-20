@@ -66,12 +66,10 @@ class UIMessageQueue:
 
     def post(self, content, kind="print", style=None, **kwargs):
         logger.info(f"Message: {stringify(content)}")
+        if isinstance(content, str):
+            content = content.rstrip()
         self.queue.put(UIMessage(kind, content, style, **kwargs))
 
-    # def drain(self):
-    #     #logger.info("Drain")
-    #     while not self.queue.empty():
-    #         yield self.queue.get()
     def drain(self): # new vibecode impl
         while True:
             try:
