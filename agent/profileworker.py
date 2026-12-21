@@ -67,38 +67,46 @@ class ProfileWorker(threading.Thread):
         latest = self.batch.pop()
         prompt = ""
 
-
         # Safely attempt to load the prompt template
+
         if hasattr(self.repl, 'prompt_gen') and self.repl.prompt_gen:
             try:
+
                 prompt = self.repl.prompt_gen.generate_prompt(
                     "profiler",
                     profile_json = json.dumps(self.repl.profile_manager.profile_data, indent=2),
                     user_input = latest.user_input
-                    ) or ""
+                    )
             except Exception as e:
                 logger.warning(f"Failed to generate profiler prompt: {e}")
+        else:
+            prompt = self._stupid_fallback()
 
-        # Hardcoded fallback that perfectly matches your profiler.md rules
-        if (not prompt or "<profile_json>" not in prompt
-            or "<user_input>" not in prompt):
-            logger.warning("Using fallback profiler prompt (template missing or malformed)")
-            # Ensure all placeholders are injected
-            prompt = (
-                "You are a profiling agent. Maintain a structured JSON profile of the user using only the evidence in the current user message.\n"
-                "Current profile:\n<profile_json>\n"
-                "User message this turn (the ONLY new evidence you may use):\n<<<\n<user_input>\n>>>\n"
-                "Rules:\n"
-                "- Record independently meaningful facts about the user.\n"
-                "- Do not infer anything from assistant messages.\n"
-                "- Preserve existing facts unless clearly updated or contradicted.\n"
-                "- Return the complete updated profile as valid JSON.\n"
-                "- Do not include markdown fences, explanations, or commentary.\n"
-                "- If there are no profile updates, return the existing profile unchanged."
-            )
+        if not prompt:
+            logger.error("Promptgen borked again.")
+            return
+
 
         logger.info(f"Sending profile update request for input: {latest.user_input[:50]}...")
 
         self.repl._apply_profile_update_with_prompt(
             prompt=prompt
         )
+
+    def _stupid_fallback(self):
+        # Hardcoded fallback that perfectly matches your profiler.md rules
+        logger.warning("Using fallback profiler prompt (template missing or malformed)")
+        # Ensure all placeholders are injected
+        prompt = (
+            "You are a profiling agent. Maintain a structured JSON profile of the user using only the evidence in the current user message.\n"
+            "Current profile:\n<profile_json>\n"
+            "User message this turn (the ONLY new evidence you may use):\n<<<\n<user_input>\n>>>\n"
+            "Rules:\n"
+            "- Record independently meaningful facts about the user.\n"
+            "- Do not infer anything from assistant messages.\n"
+            "- Preserve existing facts unless clearly updated or contradicted.\n"
+            "- Return the complete updated profile as valid JSON.\n"
+            "- Do not include markdown fences, explanations, or commentary.\n"
+            "- If there are no profile updates, return the existing profile unchanged."
+        )
+        return prompt
