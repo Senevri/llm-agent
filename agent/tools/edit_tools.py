@@ -3,20 +3,22 @@ edit_tools.py — Agentic in-memory file editing toolkit.
 
 Concept
 -------
-Files exist in RAM until explicitly saved.  The LLM can:
-  • Load a file from disk into memory (or create a new one)
-  • Read arbitrary line segments (by line number range or by description)
-  • Apply edits (replace, insert, delete) to the in-memory version
-  • Evaluate code snippets safely before committing
-  • Save the in-memory state back to disk
+Files exist in RAM until explicitly saved. The LLM can:
+  - Load or create files in memory
+  - Read arbitrary line segments
+  - Search and replace literal text
+  - Apply line-based edits
+  - Inspect diffs and discard changes
+  - Save the in-memory state to disk
 
-All changes are tracked.  Nothing touches the filesystem until `save_file` is called.
+Changes are tracked. Nothing touches the target file until save_file.
 """
 
 from __future__ import annotations
 
 import sys
 from pathlib import Path
+
 
 SOURCE_DIR = Path(__file__).resolve().parent.parent.resolve()
 if SOURCE_DIR not in sys.path or Path("/agent") not in sys.path:
@@ -29,8 +31,7 @@ from custom_logger import setup_logging
 logger = setup_logging(__name__, level="WARNING", colors=True)
 
 
-import ast
-import textwrap
+import re
 import traceback as tb_mod
 from dataclasses import dataclass, field
 
@@ -131,6 +132,8 @@ class InMemoryFile:
     # Editing (in-memory only)
     # ------------------------------------------------------------------
 
+
+
     def replace_lines(
         self,
         start: int,
@@ -138,6 +141,13 @@ class InMemoryFile:
         replacement: str | list[str] = "",
     ) -> EditOp:
         """Replace lines *start*–*end* (1-indexed, inclusive) with new text."""
+        def _line_range_check(start, end):
+            if start < 1:
+                raise ValueError("start must be >= 1")
+            if end is not None and end < start:
+                raise ValueError("end must be >= start")
+
+        _line_range_check(start, end)
         s_idx = max(0, start - 1)
         e_idx = len(self.lines) if end is None else min(len(self.lines), end)
         old_slice = list(self.lines[s_idx:e_idx])
@@ -159,6 +169,10 @@ class InMemoryFile:
 
     def insert_after(self, after_line: int, text: str | list[str]) -> EditOp:
         """Insert *text* after line *after_line* (1-indexed)."""
+        if after_line < 0 or after_line > len(self.lines):
+            raise ValueError(
+                f"after_line must be between 0 and {len(self.lines)}"
+            )
         idx = after_line            # 0-indexed position to insert at
         if isinstance(text, str):
             new = text.splitlines()
@@ -172,16 +186,34 @@ class InMemoryFile:
         return op
 
     def delete_lines(self, start: int, end: int | None = None) -> EditOp:
-        """Delete lines *start*–*end* (1-indexed, inclusive)."""
-        s_idx = max(0, start - 1)
-        e_idx = len(self.lines) if end is None else min(len(self.lines), end)
+        """Delete lines *start*–*end* (1-indexed, inclusive).
+
+        If *end* is omitted, deletes only *start*.
+        """
+        if end is None:
+            end = start
+
+        if start < 1 or start > len(self.lines):
+            raise ValueError(f"start must be between 1 and {len(self.lines)}")
+        if end < start:
+            raise ValueError("end must be >= start")
+
+        s_idx = start - 1
+        e_idx = min(len(self.lines), end)
         old_slice = list(self.lines[s_idx:e_idx])
 
         del self.lines[s_idx:e_idx]
-        op = EditOp(op="delete", target_line=start, old_lines=old_slice, new_lines=[])
+
+        op = EditOp(
+            op="delete",
+            target_line=start,
+            old_lines=old_slice,
+            new_lines=[],
+        )
         self.edit_log.append(op)
         self._dirty = True
         return op
+
 
     def append(self, text: str | list[str]) -> EditOp:
         """Append *text* to the end of the file."""
@@ -196,35 +228,141 @@ class InMemoryFile:
         self._dirty = True
         return op
 
+    def search_text(
+        self,
+        pattern: str,
+        case_sensitive: bool = True,
+        max_results: int = 100,
+    ) -> tuple[int, int, list[tuple[int, str, int]]]:
+        """Search the buffer for literal text.
+
+        Args:
+            pattern (string): Literal text to find. Must not be empty.
+            case_sensitive (boolean): Whether matching respects case.
+            max_results (integer): Maximum matching lines returned.
+
+        Returns:
+            tuple: Total occurrences and (line number, line content, count)
+            entries for matching lines.
+        """
+        if not pattern:
+            raise ValueError("Search pattern cannot be empty.")
+        if max_results < 0:
+            raise ValueError("max_results cannot be negative.")
+
+        needle = pattern if case_sensitive else pattern.casefold()
+        results = []
+        total = 0
+        matching_lines=0
+
+        for line_no, line in enumerate(self.lines, 1):
+            haystack = line if case_sensitive else line.casefold()
+            count = 0
+            pos = 0
+
+            while True:
+                pos = haystack.find(needle, pos)
+                if pos < 0:
+                    break
+                count += 1
+                pos += len(needle)
+
+            if count:
+                matching_lines += 1
+                total += count
+                if len(results) < max_results:
+                    results.append((line_no, line, count))
+
+        return total, matching_lines, results
+
+    def replace_text(
+        self,
+        pattern: str,
+        replacement: str,
+        case_sensitive: bool = True,
+        replace_all: bool = True,
+    ) -> tuple[int, list[int]]:
+        """Replace literal text occurrences in the in-memory buffer.
+
+        Args:
+            pattern (string): Literal text to find. Must not be empty.
+            replacement (string): Replacement text.
+            case_sensitive (boolean): Whether matching respects case.
+            replace_all (boolean): Replace every occurrence, or only the first.
+
+        Returns:
+            tuple: Number of replacements and affected 1-indexed line numbers.
+        """
+
+        if not pattern:
+            raise ValueError("Search pattern cannot be empty.")
+
+        flags = 0 if case_sensitive else re.IGNORECASE
+        compiled = re.compile(re.escape(pattern), flags)
+
+        old_slice: list[str] = []
+        new_slice: list[str] = []
+        affected: list[int] = []
+        total = 0
+        remaining = None if replace_all else 1
+
+        for index, line in enumerate(self.lines):
+            if remaining == 0:
+                break
+            limit = 0 if remaining is None else remaining
+            new_line, count = compiled.subn(
+                lambda _match: replacement,
+                line,
+                count=limit,
+            )
+            if count:
+                old_slice.append(line)
+                new_slice.append(new_line)
+                self.lines[index] = new_line
+                total += count
+                affected.append(index + 1)
+                if remaining is not None:
+                    remaining -= count
+
+        if total:
+            self.edit_log.append(EditOp(
+                op="replace",
+                target_line=affected[0],
+                old_lines=old_slice,
+                new_lines=new_slice,
+            ))
+            self._dirty = True
+
+        return total, affected
+
+
     # ------------------------------------------------------------------
     # Diff & status helpers
     # ------------------------------------------------------------------
 
     def diff(self) -> str:
-        """Return a unified-diff-like view between original and current."""
-        if not self.original_lines:
-            return "[edit_tools] No original snapshot to compare against."
-        orig = self.original_lines
-        cur = self.lines
-        result: list[str] = []
-        mi, ni = 0, 0
-        while mi < len(orig) and ni < len(cur):
-            if orig[mi] == cur[ni]:
-                mi += 1
-                ni += 1
-                continue
-            result.append(f"-{orig[mi]}")
-            result.append(f"+{cur[ni]}")
-            mi += 1
-            ni += 1
-        for line in orig[mi:]:
-            result.append(f"-{line}")
-        for line in cur[ni:]:
-            result.append(f"+{line}")
-        return "\n".join(result) if result else "[edit_tools] No differences from original."
+        """Return a unified-diff view between original and current."""
+        import difflib
+
+        original = self.original_lines if self.original_lines is not None else []
+        if original == self.lines:
+            return "[edit_tools] No differences from original."
+
+        return "\n".join(difflib.unified_diff(
+            original,
+            self.lines,
+            fromfile="original",
+            tofile="current",
+            lineterm="",
+        ))
 
     def is_dirty(self) -> bool:
-        return self._dirty or (self.lines != self.original_lines) if self.original_lines else False
+        return self._dirty or (
+            self.original_lines is not None
+            and self.lines != self.original_lines
+        )
+
+
 
     # ------------------------------------------------------------------
     # Persistence
@@ -234,6 +372,7 @@ class InMemoryFile:
     def save(self, path: str | None = None) -> str:
         """Write in-memory lines to disk."""
         target = Path(path) if path else Path(self.path)
+        target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text("\n".join(self.lines) + "\n" if self.lines else "", encoding="utf-8")
         self._dirty = False
         self.original_lines = list(self.lines)  # snapshot after save
@@ -241,12 +380,14 @@ class InMemoryFile:
 
     def discard(self) -> str:
         """Discard all edits, restoring the original."""
-        if not self.original_lines:
-            return "[edit_tools] Nothing to discard."
-        self.lines = list(self.original_lines)
+        if self.original_lines is None:
+            self.lines = []
+        else:
+            self.lines = list(self.original_lines)
+
         self.edit_log.clear()
         self._dirty = False
-        return "[edit_tools] Edits discarded; file restored to loaded state."
+        return "[edit_tools] Edits discarded; buffer restored."
 
     def reset(self) -> str:
         """Forget all edits (including the save point)."""
@@ -255,163 +396,6 @@ class InMemoryFile:
         self.edit_log.clear()
         self._dirty = False
         return "[edit_tools] File memory cleared."
-
-
-# ---------------------------------------------------------------------------
-# Safe code evaluation
-# ---------------------------------------------------------------------------
-
-SAFE_EVAL_BUILTINS = {
-    "__builtins__": {
-        "abs": abs,
-        "any": any,
-        "bool": bool,
-        "bytes": bytes,
-        "chr": chr,
-        "dict": dict,
-        "divmod": divmod,
-        "enumerate": enumerate,
-        "eval": eval,
-        "filter": filter,
-        "float": float,
-        "frozenset": frozenset,
-        "getattr": getattr,
-        "hasattr": hasattr,
-        "hash": hash,
-        "hex": hex,
-        "int": int,
-        "isinstance": isinstance,
-        "len": len,
-        "list": list,
-        "map": map,
-        "max": max,
-        "min": min,
-        "oct": oct,
-        "open": None,  # block file opens in eval
-        "ord": ord,
-        "pow": pow,
-        "range": range,
-        "repr": repr,
-        "round": round,
-        "set": set,
-        "slice": slice,
-        "sorted": sorted,
-        "str": str,
-        "sum": sum,
-        "tuple": tuple,
-        "type": type,
-        "zip": zip,
-    }
-}
-
-
-def safe_eval_code(source: str, timeout: int = 5) -> dict[str, str]:
-    """
-    Safely evaluate *source* as Python code.
-
-    Returns a dict with keys:
-      - 'success': bool
-      - 'output': str   (printed output or result repr)
-      - 'error': str    (empty on success)
-    """
-    try:
-        # Parse to check for obviously unsafe constructs
-        tree = ast.parse(source, mode="eval")
-        _check_ast(tree)
-
-        # SAFE_EVAL_BUILTINS has the correct shape: {builtin_name: func, ...}
-        globals_dict: dict[str, object] = dict(SAFE_EVAL_BUILTINS)
-        result = eval(
-            compile(tree, "<safe_eval>", "eval"),
-            globals_dict,
-            {},
-        )
-        return {
-            "success": True,
-            "output": repr(result) if result is not None else "",
-            "error": "",
-        }
-    except SyntaxError:
-        # Multi-statement source — compile in exec mode
-        _check_ast(ast.parse(source))  # same AST safety check for statements
-        globals_dict: dict[str, object] = dict(SAFE_EVAL_BUILTINS)
-        compiled = compile(source, "<safe_exec>", "exec")
-        ns: dict = {}
-        exec(compiled, globals_dict, ns)
-        if ns:
-            last_key = list(ns.keys())[-1]
-            return {
-                "success": True,
-                "output": repr(ns[last_key]) if ns[last_key] is not None else "",
-                "error": "",
-            }
-        return {"success": True, "output": "", "error": ""}
-    except TimeoutError:
-        return {"success": False, "output": "", "error": "Evaluation timed out."}
-    except Exception as exc:
-        return {"success": False, "output": "", "error": str(exc)}
-
-
-def _check_ast(node: ast.AST) -> None:
-    """Reject AST nodes that are unsafe to eval."""
-    # Whitelist only safe expression-level AST node types.
-    allowed = {
-        ast.Expression,              # top-level eval wrapper
-        ast.Constant,                # strings, ints, floats, bools, None
-        ast.Name, ast.Load, ast.Store, ast.Param,  # var names + contexts
-        ast.Module,              # top-level stmt wrapper for exec mode
-        ast.FunctionDef,         # function definitions
-        # ---- statement-level (exec-mode) nodes ----
-        ast.Assign,                # x = 1
-        ast.AugAssign,             # x += 1
-        ast.Expr,                  # standalone expression stmt
-        ast.Return,                # return value in functions
-        ast.arguments,             # func param list: (a, b)
-        ast.arg,                   # individual arg: def f(a, b):
-        ast.If,                    # if/else statements
-        ast.For,                   # for loops
-        ast.While,                 # while loops
-        ast.Try,                   # try/except blocks
-        ast.With,                  # with statements
-        ast.Import,                # import x
-        ast.ImportFrom,            # from x import y
-        ast.ClassDef,              # class definitions
-        ast.Attribute,               # attr access: foo.bar
-        ast.Call,                    # function calls: foo()
-        ast.keyword,                 # keyword args: foo(a=1)
-        ast.BinOp,                   # binary ops: a + b
-        ast.Add, ast.Sub, ast.Mult,
-        ast.Div, ast.Mod, ast.Pow,
-        ast.LShift, ast.RShift,
-        ast.BitOr, ast.BitXor,
-        ast.BitAnd, ast.FloorDiv,
-        ast.MatMult,
-        ast.UnaryOp,                 # unary ops: -x
-        ast.USub, ast.UAdd,         # -, + (unary)
-        ast.Not, ast.Invert,
-        ast.Compare,                # comparisons: a == b
-        ast.Eq, ast.NotEq, ast.Lt,
-        ast.LtE, ast.Gt, ast.GtE,
-        ast.Is, ast.IsNot,
-        ast.In, ast.NotIn,
-        ast.BoolOp,
-        ast.And, ast.Or,
-        ast.IfExp,                  # ternary: x if cond else y
-        ast.Lambda,                 # lambdas (use cautiously)
-        ast.ListComp,
-        ast.SetComp,
-        ast.DictComp,
-        ast.GeneratorExp,
-        ast.comprehension,          # for x in y parts of comprehensions
-        ast.List, ast.Tuple, ast.Set,
-        ast.Dict,                   # literals: [...], (...), {...}
-        ast.FormattedValue,          # f-string parts
-        ast.JoinedStr,              # f-strings
-    }
-    for child in ast.walk(node):
-        if type(child) not in allowed:
-            raise ValueError(f"Unsafe AST node: {type(child).__name__}")
-
 
 # ---------------------------------------------------------------------------
 # Tool registry (for the agentic dispatcher)
@@ -532,18 +516,24 @@ TOOL_SCHEMAS = {
         "description": "Return the number of lines in the current in-memory file.",
         "parameters": {},
     },
-    "evaluate_code": {
-        "name": "evaluate_code",
-        "description": (
-            "Safely evaluate a Python code snippet. "
-            "Returns success status, output/result, and any error message."
-        ),
-        "parameters": {
-            "source": {"type": "string", "description": "Python source code to evaluate."},
-        },
-    },
+    # "evaluate_code": {
+    #     "name": "evaluate_code",
+    #     "description": (
+    #         "Safely evaluate a Python code snippet. "
+    #         "Returns success status, output/result, and any error message."
+    #     ),
+    #     "parameters": {
+    #         "source": {"type": "string", "description": "Python source code to evaluate."},
+    #     },
+    # },
 }
 
+def _display_path(path: str | Path) -> str:
+    p = Path(path)
+    try:
+        return str(p.resolve().relative_to(Path(WORKSPACE_DIR).resolve()))
+    except ValueError:
+        return p.name
 
 def _backup_path(path: Path):
     return f".{path.name}.bak"
@@ -597,16 +587,20 @@ def tool_implementations() -> dict:
         if bak.is_file() and bak.stat().st_mtime > _p.stat().st_mtime:
             warn = (f"{chr(10)}[edit_tools] WARNING: newer unsaved buffer in {bak.name}"
                     f" (bak mtime > file mtime); diff before trusting either.")
-        return f"[edit_tools] Loaded {mem.path} ({mem.line_count()} lines){warn}"
+
+        return f"[edit_tools] Loaded {_display_path(mem.path)} ({mem.line_count()} lines){warn}"
 
     def _create_file(path: str, content: str | None = None) -> str:
         out_msg = f"[edit_tools] Created empty file at {path}"
+
         mem = OPEN_BUFFERS.get(str(Path(path).resolve()))
+
         if mem is None:
             mem = InMemoryFile.create(path)
             OPEN_BUFFERS[mem.path] = mem
         else:
-            out_msg = f"[edit_tools] File {mem.path} already open in memory"
+            rel = _display_path(mem.path)
+            out_msg = f"[edit_tools] File {rel} already open in memory"
 
         OPEN_BUFFERS["_current"] = mem
         if content:
@@ -620,11 +614,13 @@ def tool_implementations() -> dict:
 
         lines = []
         for key, mem in OPEN_BUFFERS.items():
-            current = " (active)" if key == "_current" else ""
+            if key == "_current":
+                continue
+
+            current = " (active)" if OPEN_BUFFERS.get("_current") is mem else ""
             dirty = " *" if mem.is_dirty() else ""
             lines.append(
-                f"{mem.path}{current}{dirty} "
-                f"({mem.line_count()} lines)"
+                f"{_display_path(mem.path)}{current}{dirty} ({mem.line_count()} lines)"
             )
 
         return "\n".join(lines)
@@ -654,7 +650,86 @@ def tool_implementations() -> dict:
             return "[edit_tools] No file loaded."
         return mem.read_segment_description(pattern, context_lines)
 
+    def _search_text(
+        pattern: str,
+        case_sensitive: bool = True,
+        max_results: int = 100,
+    ) -> str:
+        """Search the active in-memory file for literal text.
+
+        Args:
+            pattern (string): Text to search for.
+            case_sensitive (boolean): Whether matching respects case.
+            max_results (integer): Maximum matching lines to return (default 100).
+
+        Returns:
+            Search results with total occurrence count and matching line numbers.
+        """
+        mem = OPEN_BUFFERS.get("_current")
+        if not mem:
+            return "[edit_tools] No file loaded."
+
+        total, matching_lines, matches = mem.search_text(
+            pattern, case_sensitive, max_results
+        )
+
+        if not total:
+            return f"[edit_tools] No matches for {pattern!r}."
+
+        output = [
+            f"[edit_tools] Found {total} occurrence(s) "
+            f"across {matching_lines} line(s)."
+        ]
+
+        for line_no, line, count in matches:
+            output.append(f"{line_no} ({count} match(es)): {line}")
+
+        if len(matches) < matching_lines:
+            output.append(
+                f"[edit_tools] Showing {len(matches)} of "
+                f"{matching_lines} matching lines."
+            )
+
+        return "\n".join(output)
+
+    def _replace_text(
+        pattern: str,
+        replacement: str,
+        case_sensitive: bool = True,
+        replace_all: bool = True,
+    ) -> str:
+        """Replace literal text in the active in-memory file.
+
+        Args:
+            pattern (string): Literal text to find.
+            replacement (string): Text to insert in its place.
+            case_sensitive (boolean): Whether matching respects case.
+            replace_all (boolean): Replace all occurrences, or only the first.
+
+        Returns:
+            Number of replacements and affected line numbers.
+        """
+        mem = OPEN_BUFFERS.get("_current")
+        if not mem:
+            return "[edit_tools] No file loaded."
+
+        count, affected = mem.replace_text(
+            pattern, replacement, case_sensitive, replace_all
+        )
+
+        if not count:
+            return f"[edit_tools] No matches for {pattern!r}; buffer unchanged."
+
+        _save_backup(mem)
+
+        return (
+            f"[edit_tools] Replaced {count} occurrence(s) on "
+            f"{len(affected)} line(s): {affected}"
+        )
+
+
     def _replace_lines(start: int, end: int | None, replacement: str) -> str:
+
         mem = OPEN_BUFFERS.get("_current")
         if not mem:
             return "[edit_tools] No file loaded."
@@ -729,8 +804,8 @@ def tool_implementations() -> dict:
             return 0
         return mem.line_count()
 
-    def _evaluate_code(source: str) -> dict:
-        return safe_eval_code(source)
+    # def _evaluate_code(source: str) -> dict:
+    #     return safe_eval_code(source)
 
     # Map names to implementations
     tool_impls = {
@@ -740,6 +815,8 @@ def tool_implementations() -> dict:
         "read_all_lines": _read_all_lines,
         "read_line_range": _read_line_range,
         "read_around_pattern": _read_around_pattern,
+        "search_text": _search_text,
+        "replace_text": _replace_text,
         "replace_lines": _replace_lines,
         "insert_after_line": _insert_after_line,
         "delete_lines": _delete_lines,
@@ -748,7 +825,7 @@ def tool_implementations() -> dict:
         "diff_file": _diff_file,
         "discard_edits": _discard_edits,
         "line_count": _line_count,
-        "evaluate_code": _evaluate_code,
+#        "evaluate_code": _evaluate_code,
     }
 
     return tool_impls
@@ -835,14 +912,14 @@ if __name__ == "__main__":
     op = mem.insert_after(10, insert_text)
     print(f"[edit] {op.summary()}")
 
-    # Evaluate the updated greet function
-    updated_greet = "\n".join(mem.read_lines(7, 9))
-    eval_result = safe_eval_code(updated_greet)
-    print(f"\n[eval] Parsed greet: success={eval_result['success']}")
+    # # Evaluate the updated greet function
+    # updated_greet = "\n".join(mem.read_lines(7, 9))
+    # eval_result = safe_eval_code(updated_greet)
+    # print(f"\n[eval] Parsed greet: success={eval_result['success']}")
 
-    # Now evaluate a call to it
-    eval_call = safe_eval_code('greet("test", shout=True)')
-    print(f"[eval] greet('test', shout=True): {eval_call}")
+    # # Now evaluate a call to it
+    # eval_call = safe_eval_code('greet("test", shout=True)')
+    # print(f"[eval] greet('test', shout=True): {eval_call}")
 
     # Diff
     print(f"\n[diff]\n{mem.diff()[:500]}")
