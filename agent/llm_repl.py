@@ -1436,8 +1436,13 @@ class LLMRepl:
         try:
             prompt_size = estimate_tokens([prompt])
             if prompt_size > 1800:
-                split = prompt.split(assistant_response)
-                prompt = f"{assistant_response[:200]}".join(split)
+                if assistant_response:
+                    split = prompt.split(assistant_response)
+                    prompt = f"{assistant_response[:200]}".join(split)
+                else:
+                    #dunno.
+                    return
+
 
             messages = [{"role": "system", "content":
                     (

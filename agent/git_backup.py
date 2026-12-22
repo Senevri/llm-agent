@@ -46,7 +46,6 @@ def _find_files(value):
             yield from _find_files(item)
 
 
-
 def _backup_files(func, args, kwargs):
     files = set()
 
@@ -57,11 +56,22 @@ def _backup_files(func, args, kwargs):
         return
 
     repo = _get_repo()
+    repo_root = repo.working_tree_dir
+    if repo_root is None:
+        logger.warning("Cannot back up: repository has no working tree")
+        return
 
-    relative_paths = [
-        path.relative_to(MEMORY_DIR).as_posix()
-        for path in files
-    ]
+    repo_root = Path(repo_root).resolve()
+
+    relative_paths = []
+    for path in files:
+        try:
+            relative_paths.append(path.resolve().relative_to(repo_root).as_posix())
+        except ValueError:
+            logger.warning("Skipping backup file outside repo: %s", path)
+
+    if not relative_paths:
+        return
 
     repo.index.add(relative_paths)
 
@@ -73,6 +83,8 @@ def _backup_files(func, args, kwargs):
 
     if changed:
         repo.index.commit(f"Backup: {func.__name__}")
+
+
 
 def git_backup(func):
     @wraps(func)
