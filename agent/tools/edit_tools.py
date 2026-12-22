@@ -53,11 +53,13 @@ class EditOp:
 
     def summary(self) -> str:
         if self.op == "replace":
-            return f"Replace lines {self.target_line}–{self.target_line + len(self.old_lines) - 1}: {len(self.new_lines)} new line(s)"
+            if self.old_lines:
+                return f"Replace lines {self.target_line}–{self.target_line + len(self.old_lines) - 1}: {len(self.new_lines)} new line(s)"
         elif self.op == "insert_after":
             return f"Insert after line {self.target_line}: {len(self.new_lines)} line(s)"
         elif self.op == "delete":
-            return f"Delete lines {self.target_line}–{self.target_line + len(self.old_lines) - 1}"
+            if self.old_lines:
+                return f"Delete lines {self.target_line}–{self.target_line + len(self.old_lines) - 1}"
         elif self.op == "append":
             return f"Append: {len(self.new_lines)} line(s)"
         return f"{self.op}: {len(self.new_lines)} new line(s)"
@@ -554,12 +556,17 @@ def _save_backup(mem):
     so diff()/discard() keep measuring against the real on-disk file.
     Cleanup happens in _save_file once the buffer graduates to the real path.
     """
-    _path = Path(mem.path).resolve()
-    bak = _path.with_name(_backup_path(_path))
-    nl = chr(10)
-    bak.write_text(nl.join(mem.lines) + nl if mem.lines else "", encoding="utf-8")
-    logger.info(f"[edit_tools] Backup of unsaved buffer -> {bak}")
+    path = Path(mem.path).resolve()
+    bak = path.with_name(_backup_path(path))
 
+    bak.parent.mkdir(parents=True, exist_ok=True)
+
+    nl = "\n"
+    bak.write_text(
+        nl.join(mem.lines) + nl if mem.lines else "",
+        encoding="utf-8",
+    )
+    logger.info("[edit_tools] Backup of unsaved buffer -> %s", bak)
 
 
 
