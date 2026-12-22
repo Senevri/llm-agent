@@ -496,11 +496,16 @@ class LLMRepl:
     # Thread safe?
     def post_content(self, msg, content):
         self._draw_end_rule(True)
-        if self.config.get("show_reasoning", False) and dict(msg).get("reasoning_content"):
-            self.ui_messages.post(
-                    Panel(
-                        Markdown(f"{dict(msg).get("reasoning_content")}"),
-                        title="Assistant(Reasoning)", padding=(0,1,0,0), style="dim"))
+        if self.config.get("show_reasoning", False):
+            reasoning = ""
+            _msg = dict(msg)
+            if _reasoning:= _msg.get("reasoning_content", _msg.get("reasoning")):
+                reasoning = _reasoning
+
+                self.ui_messages.post(
+                        Panel(
+                            Markdown(f"{reasoning}"),
+                            title="Assistant(Reasoning)", padding=(0,1,0,0), style="dim"))
         self.ui_messages.post(Panel(Markdown(content), title="Assistant", box=box.HORIZONTALS, padding=(0,1,0,0)))
 
     def _toolbar_fragments(self):
@@ -1533,7 +1538,7 @@ def _repair_json_with_llm(broken_text: str) -> str:
 
 
 def fast_llm_complete(prompt:str, temperature:float, max_tokens:int) -> str:
-    router = TaskRouter("mistral", "ministral-8b-latest")
+    router = TaskRouter("mistral", "ministral-14b-2608")
     # client, model = backend.get_client()
     # if not client or not isinstance(client, OpenAI):
     #     return ""
