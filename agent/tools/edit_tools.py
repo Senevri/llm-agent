@@ -559,6 +559,8 @@ def _save_backup(mem):
     logger.info("[edit_tools] Backup of unsaved buffer -> %s", bak)
 
 
+_CLIPBOARD: list[str] = []          # module-level, or stash inside tool_implementations()
+
 
 def tool_implementations() -> dict:
     """ !!!! FFFFFF """
@@ -772,19 +774,22 @@ def tool_implementations() -> dict:
         return f"[edit_tools] {op.summary()}"
 
     def _save_file(path: str | None = None) -> str:
-        mem = OPEN_BUFFERS.get("_current")
-        if not mem:
-            return "[edit_tools] No file loaded."
-        if path is None or path == "":
-            path = None  # let save() use the stored path
+        if path:
+            mem = OPEN_BUFFERS.get(str(Path(path).resolve()))
+            if not mem:
+                return f"[edit_tools] No buffer open at {path}."
+        else:
+            mem = OPEN_BUFFERS.get("_current")
+            if not mem:
+                return "[edit_tools] No file loaded."
 
-        return mem.save(path)
+        msg = mem.save(None)                       # save to the buffer's own stored path
 
-        _path = Path(mem.path)
-        _path = _path.with_name(_backup_path(_path))
-        if _path.is_file():
-            _path.unlink(True) # TRUE SHOULD HAVE HANDLED THIS
-
+        # clean up the crash-backup now that the buffer graduated to a real save
+        bak = Path(mem.path).with_name(_backup_path(Path(mem.path)))
+        if bak.is_file():
+            bak.unlink(True)
+        return msg
 
     def _diff_file() -> str:
         mem = OPEN_BUFFERS.get("_current")
@@ -804,6 +809,94 @@ def tool_implementations() -> dict:
             return 0
         return mem.line_count()
 
+
+    # ------------------------------------------------------------------
+    # Clipboard + save-as (clipboard survives _current switches)
+    # ------------------------------------------------------------------
+    _CLIPBOARD: list[str] = []
+
+    def _save_current_as(path: str) -> str:
+        """Write the active in-memory buffer to a new path and re-register it there.
+
+        Use this for save-as. save_file persists a buffer to its own stored
+        path; save_current_as writes the active buffer somewhere new and
+        re-keys the registry so subsequent saves land at the new path (a
+        later pathless save_file would otherwise write back to the old path,
+        since save() resets original_lines but leaves self.path unchanged).
+
+        Args:
+            path (string): Destination path for the buffer.
+        """
+        mem = OPEN_BUFFERS.get("_current")
+        if not mem:
+            return "[edit_tools] No file loaded."
+        target = Path(path).resolve()
+        old_key = mem.path
+        msg = mem.save(str(target))
+        # clear any crash-backup left at the OLD path before re-keying
+        if old_key:
+            old_bak = Path(old_key).with_name(_backup_path(Path(old_key)))
+            if old_bak.is_file():
+                old_bak.unlink(True)
+        # re-key so a later pathless save_file lands at the new path
+        mem.path = str(target)
+        if old_key != str(target) and OPEN_BUFFERS.get(old_key) is mem:
+            del OPEN_BUFFERS[old_key]
+        OPEN_BUFFERS[str(target)] = mem
+        OPEN_BUFFERS["_current"] = mem
+        return msg
+
+    def _copy_lines(start: int, end: Optional[int] = None) -> str:
+        """Copy a range of lines from the active buffer into the clipboard.
+
+        Args:
+            start (integer): First line to copy (1-indexed, inclusive).
+            end (integer): Last line to copy (inclusive). If omitted, copies to end of file.
+        """
+        mem = OPEN_BUFFERS.get("_current")
+        if not mem:
+            return "[edit_tools] No file loaded."
+        lines = mem.read_lines(start, end)
+        if not lines:
+            return f"[edit_tools] Nothing to copy in range {start}–{end or '*'}."
+        _CLIPBOARD.clear()
+        _CLIPBOARD.extend(lines)
+        return f"[edit_tools] Copied {len(lines)} line(s) to clipboard."
+
+    def _paste_lines(after_line: int = 0) -> str:
+        """Insert the clipboard contents into the active buffer after a given line.
+
+        Args:
+            after_line (integer): Line number after which to paste (0 = top of file).
+        """
+        mem = OPEN_BUFFERS.get("_current")
+        if not mem:
+            return "[edit_tools] No file loaded."
+        if not _CLIPBOARD:
+            return "[edit_tools] Clipboard is empty."
+        op = mem.insert_after(after_line, list(_CLIPBOARD))
+        _save_backup(mem)
+        return f"[edit_tools] Pasted {len(_CLIPBOARD)} line(s) after line {after_line}."
+
+    def _cut_lines(start: int, end: Optional[int] = None) -> str:
+        """Copy a range of lines to the clipboard, then delete them from the active buffer.
+
+        Args:
+            start (integer): First line to cut (1-indexed, inclusive).
+            end (integer): Last line to cut (inclusive). If omitted, cuts to end of file.
+        """
+        mem = OPEN_BUFFERS.get("_current")
+        if not mem:
+            return "[edit_tools] No file loaded."
+        lines = mem.read_lines(start, end)
+        if not lines:
+            return f"[edit_tools] Nothing to cut in range {start}–{end or '*'}."
+        _CLIPBOARD.clear()
+        _CLIPBOARD.extend(lines)
+        mem.delete_lines(start, end)
+        _save_backup(mem)
+        return f"[edit_tools] Cut {len(lines)} line(s) to clipboard."
+
     # def _evaluate_code(source: str) -> dict:
     #     return safe_eval_code(source)
 
@@ -822,9 +915,13 @@ def tool_implementations() -> dict:
         "delete_lines": _delete_lines,
         "append_text": _append_text,
         "save_file": _save_file,
+        "save_file_as": _save_current_as,
         "diff_file": _diff_file,
         "discard_edits": _discard_edits,
         "line_count": _line_count,
+        "copy_lines": _copy_lines,
+        "paste_lines": _paste_lines,
+        "cut_lines": _cut_lines,
 #        "evaluate_code": _evaluate_code,
     }
 
