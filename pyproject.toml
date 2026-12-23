@@ -17,6 +17,8 @@ dependencies = [
     "openai>=3.49.0",
     "prompt-toolkit>=3.0.53",
     "pydotenv>=0.0.7",
+    "pytest>=9.2.0",
+    "pytest-timeout>=2.4.0",
     "pyyaml",
     "requests>=2.34.2",
     "rich>=15.0.0",
