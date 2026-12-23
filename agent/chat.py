@@ -86,7 +86,8 @@ class LLMChat:
 
         # Check for missing memories that should be re-injected
         missing = self.memories.check_missing_memories(messages)
-        logger.debug(f"Missing memories: {missing}")
+        if missing: 
+            logger.debug(f"Missing memories: {missing}")
 
         # Tag types we care about: remember, forget
         if missing:
@@ -187,7 +188,9 @@ class LLMChat:
                     else:
                         logger.warning(f"Forget tag missing id: {tag}")
                 else:
-                    logger.debug(f"Unknown memory tag type: {tag.name}")
+                    # NOT EVERY TAG IS MEMORY HAVE YOU HEARD OF HTML?
+                    #logger.debug(f"Unknown memory tag type: {tag.name}")
+                    pass
 
             # Remove processed memory tags from messages to prevent re-triggering
             # We rename them to innocuous tags instead of removing entirely to preserve context

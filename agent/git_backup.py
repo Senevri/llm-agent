@@ -68,7 +68,9 @@ def _backup_files(func, args, kwargs):
         try:
             relative_paths.append(path.resolve().relative_to(repo_root).as_posix())
         except ValueError:
-            logger.warning("Skipping backup file outside repo: %s", path)
+            # NO YOU IDIOT THERE IS NO OUTSIDE REPO
+            #logger.warning("Skipping backup file outside repo: %s", path)
+            relative_paths.append(path.resolve().as_posix())
 
     if not relative_paths:
         return
