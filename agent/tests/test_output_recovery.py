@@ -3,11 +3,10 @@ from __future__ import annotations
 import json
 import time
 from dataclasses import dataclass, field
-
-from tools.output_recovery import (
-    BackendAdapter,
-    GenerationResponse,
-    OutputRecovery,
+import os
+import sys
+import json
+from agent.tools.output_recovery import recover_json
     RecoveryConfig,
     ToolExecutionGuard,
 )

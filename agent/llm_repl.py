@@ -100,6 +100,7 @@ logger = setup_logging(
     colors=True,
     )
 exc_logger = setup_logging("ExceptionLogger", level="ERROR")
+setup_logging("UnifiedAgent", level="WARNING")
 
 
 # 2. OPTIONAL BUT RECOMMENDED: Remove the standard StreamHandler to prevent
@@ -940,8 +941,8 @@ class LLMRepl:
                     deferred.append(item)
         for item in deferred:
             self.input_queue.put(item)
-
-        logger.debug("drain: parts=%d deferred=%d types=%s", len(parts), len(deferred), [type(p).__name__ for p in parts])
+        # SHUT. UP. I really should fix EFFIN DEBUGS SHOWING UP WHEN DEBUGLEVEL IS NOT DEBUG
+        #logger.debug("drain: parts=%d deferred=%d types=%s", len(parts), len(deferred), [type(p).__name__ for p in parts])
 
         if not parts:
             return None

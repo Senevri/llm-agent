@@ -3,14 +3,10 @@ from __future__ import annotations
 import threading
 
 from tools.recovery_util import (
-    ToolExecutionGuard,
-    coerce_scalar,
-    extract_partial_json_fields,
-    identify_truncated_string_field,
-    parse_json_strict,
-    repair_json_syntax,
-    strip_overlap,
-)
+import os
+import json
+import tempfile
+from agent.tools.recovery_util import salvage_json
 
 
 def test_repair_json_syntax_fences_and_trailing_commas() -> None:
