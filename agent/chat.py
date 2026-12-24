@@ -232,7 +232,7 @@ class LLMChat:
                 messages.insert(-1, missing_memories)
             else:
                 messages.append(missing_memories)
-            message_logger.info(missing_memories)
+            self.message_logger.info(missing_memories)
         return messages
 
 
