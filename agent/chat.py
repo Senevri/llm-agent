@@ -17,7 +17,9 @@ from loop_task import SimpleLoopTask
 
 from memory import SimpleMemory, Memory, Tag, TagUtility, generate_short_id
 
-from chat_recovery_adapter import ChatCompletionRecoveryAdapter, GenerationResponse, OutputRecovery 
+from chat_recovery_adapter import ChatCompletionRecoveryAdapter  
+from tools.output_recovery import GenerationResponse, OutputRecovery
+
 
 import logging
 from custom_logger import setup_logging
