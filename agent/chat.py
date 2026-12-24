@@ -121,7 +121,8 @@ class LLMChat:
                 if content:
                     parsed_tags = util.parse(content)
                     tags.extend(parsed_tags)
-            logger.debug(f"Found tags: {tags}")
+            if tags: 
+                logger.debug(f"Found tags: {tags}")
 
             for tag in tags:
                 if tag.name == "ignore":
@@ -560,12 +561,13 @@ class LLMChat:
                 pending_tokens=estimate_tokens(pending_input) + token_delta
                 )
             with state._state_lock:
+                self.messages = self._process_memories(self.messages)
                 current_messages = list(self.messages)
 
             ## --- reinsert compressed-away memories ---------------------------
             # I think if user message is not most recent, might confuse llm. Alas.
             current_messages.extend(pending_input)
-            current_messages = self._process_memories(current_messages)
+            #current_messages = self._process_memories(current_messages)
 
             if not current_messages:
                 logger.error("WHY AM I HERE JUST TO SUFFER?")
