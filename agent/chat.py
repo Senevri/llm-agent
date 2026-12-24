@@ -83,7 +83,6 @@ class LLMChat:
 
     def _missing_memories(self, messages:list) -> Message | None:
         util = TagUtility()  # Underscore delimiter avoids colon in header parsing
-
         # Check for missing memories that should be re-injected
         missing = self.memories.check_missing_memories(messages)
         if missing: 
@@ -217,7 +216,7 @@ class LLMChat:
                         message.content = new_content
                     else:
                         message["content"] = new_content
-
+            
             # memory check doesn't care about tags
             missing_memories = self._missing_memories(messages)
 
@@ -233,6 +232,7 @@ class LLMChat:
                 messages.insert(-1, missing_memories)
             else:
                 messages.append(missing_memories)
+            message_logger.info(missing_memories)
         return messages
 
 
