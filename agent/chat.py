@@ -1,4 +1,5 @@
 import time
+import json
 import threading
 import os
 from typing import Optional, List
@@ -15,6 +16,8 @@ from llm_utils import Message, estimate_tokens, size_bytes, _role
 from loop_task import SimpleLoopTask
 
 from memory import SimpleMemory, Memory, Tag, TagUtility, generate_short_id
+
+from chat_recovery_adapter import ChatCompletionRecoveryAdapter, GenerationResponse, OutputRecovery 
 
 import logging
 from custom_logger import setup_logging
@@ -269,17 +272,45 @@ class LLMChat:
             state.ui_messages.post(f"[dim]{self.api.usage.summary()}[/dim]")
 
             msg = response.choices[0].message
+            choice = response.choices[0]
+            content = msg.content or ""
+
             assistant_msg = msg.model_dump(exclude_none=True)
+
             self.message_logger.info(
                 "Assistant: %s",
                 assistant_msg
             )
-            content = msg.content or ""
+
+
+            # Hook: recover truncated/malformed structured text before tool_calls or commit.
+            reply_schema = getattr(self.state, "reply_schema", None)
+            if reply_schema and not msg.tool_calls and (choice.finish_reason == "length" or content.lstrip().startswith("{")):
+                adapter = ChatCompletionRecoveryAdapter(
+                    self.state,
+                    current_messages,
+                    tools=self.state.tool_schemas or [],
+                    tool_choice="auto",
+                )
+                gen_resp = GenerationResponse(
+                    raw_text=content,
+                    finish_reason=choice.finish_reason or "unknown",  # type: ignore[arg-type]
+                    output_tokens=getattr(getattr(response, "usage", None), "completion_tokens", None),
+                )
+                rec = OutputRecovery(adapter).recover(gen_resp, reply_schema)
+                if rec.status == "ok" and rec.value is not None:
+                    content = json.dumps(rec.value)
+                    msg.content = content
+
+
+
             if not msg.tool_calls:
                 with self._state_lock:
                     self.messages.append(assistant_msg)
 
-            if content or dict(msg).get("reasoning_content"):
+            # FUCK WHY IS IT N_EVER _UP TO DATE???
+            msg_dict = dict(msg)
+            if content or msg_dict.get("reasoning_content", msg_dict.get("reasoning")):
                 state.post_content(msg, content)
             else:
                 state.ui_messages.post("[bold red]Assistant: (No response)[/bold red]")
