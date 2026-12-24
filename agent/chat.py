@@ -349,7 +349,7 @@ class LLMChat:
                 state._draw_statusbar()
 
             state._enqueue_profile_snapshot(content)
-            return self.messages[-1]
+            return dict(self.messages[-1])
         except KeyboardInterrupt:
             raise
         except Exception as e:
