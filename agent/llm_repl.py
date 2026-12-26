@@ -478,6 +478,8 @@ class LLMRepl:
                     self.ui_console.print(msg.content, style=msg.style, end=msg.end)
                 if msg.kind == "rule":
                     self.ui_console.rule(msg.content, style=msg.style)
+                if msg.kind == "logger": 
+                    pass # Todo: get level, use that. 
 
             await asyncio.sleep(0.05)
 
@@ -706,12 +708,12 @@ class LLMRepl:
         if plan.reason == "none" or not plan.compress:
             logger.debug("Trim: no action (%s)", plan.reason)
             return
-
+        compressed = False
         summary = compressor.summarize(plan.compress)
         if not summary:
             logger.warning("Trim: summarizer returned no usable content; leaving intact")
             return
-
+        compressed = True
         summary_msg = {
             "role": "assistant",
             "content": f"[History]: {summary}",
@@ -771,6 +773,7 @@ class LLMRepl:
             self.save_conversation_history()
         except Exception as e:
             logger.exception(f"Trim: failed to archive conversation history. Error: {e}")
+        return compressed
 
 
     def _request_chat_completion(

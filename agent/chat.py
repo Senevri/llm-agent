@@ -59,6 +59,8 @@ class LLMChat:
         self.needs_trim = False
         self.warning_sent = False
         self.memories = SimpleMemory(state)
+        # FIXME NOTE Prototyping....
+        self.phases = []
 
 
     @property
@@ -436,6 +438,8 @@ class LLMChat:
             return
         extra = endpoint.extra
         strategy = None
+        target = None
+        threshold = None
         if extra:
             compress_settings = {k:v for k, v in extra.items() if k.startswith("compress")}
             strategy = compress_settings.get("compress_strategy")
@@ -444,10 +448,12 @@ class LLMChat:
 
         # Implementing just this for now
         if strategy == "threshold":
+            if not target or not threshold: 
+                return 
             effective_target = int(target) - pending_tokens if target else None
             if estimate_tokens(state.messages) >= int(threshold):
                 # TODO: Don't think this is really great here,
-                self.state._trim_context(
+                return self.state._trim_context(
                     context_limit = threshold,
                     context_target=effective_target
                     )
@@ -538,7 +544,7 @@ class LLMChat:
                                     + job_updates[-2000:])
                 pending_input.append(Message("system", job_updates).to_dict())
 
-            # json.dumps(self.tool_schemas) # defensive validation
+            # json.dumps(self.tool_schemas) # dNoStateefensive validation
             # TODO: Who owns tools and tool schemas?
             assert len(state.tool_schemas) > 0
             # This seems like a debug of some sort
@@ -548,6 +554,8 @@ class LLMChat:
             with self._state_lock:
                 next_inputs = state._drain_pending_inputs()
             if next_inputs:
+                if len(next_inputs) > 1: 
+                       logger.debug(f"Next inputs???: {next_inputs}")
                 for next_input in next_inputs.values():
                     if not isinstance(next_input, Message):
                         message = {"role": "user", "content": next_input}
@@ -556,18 +564,19 @@ class LLMChat:
                     content = message.get("content", "")
                     if not content:
                         return {}
+
                     pending_input.append(message)
                     messages_to_persist.append(message)
-                    state.ui_messages.post(f'[dim][i]"{content}"[/dim]')
+                    state.ui_messages.post(f'[dim][i]"Sending: {content}"[/dim]')
                     self.message_logger.info(f"User      - {message}")
                     if state.worker:
                         state.worker.profile_update.append(next_input)
 
             # Pending input has to be kept intact
             with state._state_lock:
-                if messages_to_persist:
-                    self.messages.extend(messages_to_persist)
                 current_messages = list(self.messages)
+            if messages_to_persist:
+                current_messages.extend(messages_to_persist) 
 
             # Current messages is not now behind state lock, which is useful.
 
@@ -580,7 +589,7 @@ class LLMChat:
                 missing_memories = self._missing_memories(current_messages)
 
                 # Slightly off but gonna be close enough.
-                token_delta = estimate_tokens(missing_memories) if missing_memories else 0
+                token_delta = estimate_tokens([missing_memories]) if missing_memories else 0
 
             except Exception as e:
                 logger.exception(f"Memory processing failed, continuing without: {e}" , exc_info=True)
@@ -589,18 +598,14 @@ class LLMChat:
 
             ## --- Pre-compress to not trash token limits if any apply ---------
 
-            self._handle_compress(
+            did_compress = self._handle_compress(
                 state,
                 pending_tokens=estimate_tokens(pending_input) + token_delta
                 )
             with state._state_lock:
+                self.messages.extend(messages_to_persist) # Problem: Not compressing new messages. Might be as intended?
                 self.messages = self._process_memories(self.messages)
                 current_messages = list(self.messages)
-
-            ## --- reinsert compressed-away memories ---------------------------
-            # I think if user message is not most recent, might confuse llm. Alas.
-            current_messages.extend(pending_input)
-            #current_messages = self._process_memories(current_messages)
 
             if not current_messages:
                 logger.error("WHY AM I HERE JUST TO SUFFER?")
@@ -608,9 +613,11 @@ class LLMChat:
                 traceback.print_stack()
                 raise RuntimeError("Message history unexpectedly empty")
 
+
             #Feels wasteful to not return something
             self.agent_active = True
             result = self._run_send_message(state, current_messages, start_time=start_time)
+                    
             if result:
                 start_time = result.get("start_time", time.time())
                 if result.get("content", "").startswith("API Error"): break
@@ -658,7 +665,7 @@ class LLMChat:
             if n_ctx:
                 self.api.update_context_limit(n_ctx)
             else:
-                new_limit = self.api.context_limit
+                new_limit = self.api.context_limit  # This seems silly
                 old_limit = self.api.context_limit
                 if old_limit > 8192:
                     new_limit = int(self.api.context_limit / 1.1)
