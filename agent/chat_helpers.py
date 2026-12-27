@@ -170,7 +170,9 @@ class ToolRunner:
                     raise ValueError("Tool arguments must be a JSON object.")
 
                 preview = str(args)
+    
 
+                # I KNOW THIS IS OLD BUT WHAT IN THE HARDCODED FUCKERY
                 if len(preview) > 200:
                     preview = preview[:200] + "..."
 
@@ -178,6 +180,7 @@ class ToolRunner:
                 logger.debug("full args: %s", args)
 
                 tool_output_lines = self.state.config.get("tool_output_lines")
+                # NO YOU FUCKING IDIOT I am so incredibly angry right now. 
                 if tool_output_lines is not None and len(preview) > tool_output_lines:
                     preview = preview[:tool_output_lines] + "..."
                 self.ui_post(f"  [blue]tool:[/blue] {name}({preview})")
@@ -193,15 +196,19 @@ class ToolRunner:
                     result = "Error: tool returned no result (None)."
 
                 content = self._parse_content(result)
-                # Limit tool output lines if configured
+                # Limit tool output lines if configured <-- DUNCE LLM 
+                # NO YOU _FUCKI_NG_ IDIOT.  THAT IS UI PRESENTATION LIMIT
+                preview_content = str(content) # THERE WE GO: BARE MINIMUM, DO NOT MUTATE HERE YOU !#¤%
                 tool_output_lines = self.state.config.get("tool_output_lines")
                 if tool_output_lines is not None:
                     lines = content.split("\n")
                     if len(lines) > tool_output_lines:
-                        content = "\n".join(lines[:tool_output_lines]) + "\n..."
-                if len(content) > 160:
-                    content = "\n" + content
-                response_str = f"  [green]result:[/green] {content}"
+
+                        preview_content = "\n".join(lines[:tool_output_lines]) + "\n..."
+                # WHAT? 
+                if len(preview_content) > 160:
+                    preview_content = "\n" + preview_content
+                response_str = f"  [green]result:[/green] {preview_content}"
                 panel = Panel(response_str, box = box.SIMPLE_HEAVY,
                                     border_style="none", padding=(0, 1, 2, 1))
                 self.ui_post(panel)
