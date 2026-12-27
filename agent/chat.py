@@ -343,6 +343,7 @@ class LLMChat:
             if msg.tool_calls:
                 self.agent_active = True
                 with self._state_lock:
+                     # Do we actually want this? Should current_messages be optionally a throwaway?
                     self.messages.append(assistant_msg)
                 current_messages.append(assistant_msg)
 
@@ -458,6 +459,20 @@ class LLMChat:
                     context_target=effective_target
                     )
 
+    def _init_orch(self, new_messages):
+        import yaml
+        from llm_utils import normalize_messages
+        #hm. might be worth in converting the msgqueue.
+        insert = yaml.dump(normalize_messages(new_messages, provider=self.state.backend))
+        prompt = self.state.prompt_gen.generate_prompt("orch_plan", insert=insert)
+        self.phases = [
+                Message("user", prompt),
+                Message("user", "Now, execute the plan"), 
+                Message("user", "Finally, create a report to hand over to the user or next implementer phase")
+            ]
+        return [Message("user", prompt)]
+    
+
 
     def send_message(self):
         state = self.state
@@ -477,6 +492,7 @@ class LLMChat:
             isinstance(state.loop_task, SimpleLoopTask)
             or self.agent_active
             or not state.input_queue.empty()
+            or self.phases
         ):
             with state._state_lock:
                 self.api.usage.refresh_estimate(self.messages)
@@ -602,7 +618,10 @@ class LLMChat:
                 state,
                 pending_tokens=estimate_tokens(pending_input) + token_delta
                 )
+            if state.current_role=="orch_test": 
+                self._init_orch(messages_to_persist)
             with state._state_lock:
+                    
                 self.messages.extend(messages_to_persist) # Problem: Not compressing new messages. Might be as intended?
                 self.messages = self._process_memories(self.messages)
                 current_messages = list(self.messages)
@@ -615,8 +634,19 @@ class LLMChat:
 
 
             #Feels wasteful to not return something
-            self.agent_active = True
-            result = self._run_send_message(state, current_messages, start_time=start_time)
+
+            result = None
+            if not self.phases: 
+                self.agent_active = True
+                result = self._run_send_message(state, current_messages, start_time=start_time)
+            else:
+                phase_msgs = current_messages
+                # Do not pop until all toolcalls of previous phase complete IE agent not active. /
+                if not self.agent_active: 
+                
+                    phase_msgs += [self.phases.pop(0)]
+                self.agent_active = True
+                result = self._run_send_message(state, phase_msgs, start_time=start_time)
                     
             if result:
                 start_time = result.get("start_time", time.time())

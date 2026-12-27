@@ -29,7 +29,10 @@ roles:
     snippets:
       - repl
       - software-dev
+      - tools
+      - skills
       - environment
+      - memory_persistence
       - loop
       - allowed-paths
 
@@ -82,6 +85,18 @@ roles:
       - environment
       - tools
       - skills
+  orch_test:
+    snippets:
+      - repl
+      - tools
+      - skills
+      - environment
+      - memory_persistence
+      - loop
+      - allowed-paths
+  orch_plan:
+    snippets:
+      - orch_plan
   profiler:
     snippets:
       - profiler
