@@ -381,16 +381,6 @@ class LLMRepl:
     def api(self, api):
         self.chat.api = api
 
-    # @property
-    # def compressor(self):
-    #     if not self._compressor:
-    #         self._compressor = Compressor(
-    #         self.taskrouter.get_task_backend("compress"),
-    #         self.max_context_messages
-    #         )
-
-    #     return self._compressor
-
 
     def _init(
             self, repl_be=os.getenv("LLM_REPL_BASE_URL", "http://localhost"),
@@ -510,6 +500,8 @@ class LLMRepl:
                             Markdown(f"{reasoning}"),
                             title="Assistant(Reasoning)", padding=(0,1,0,0), style="dim"))
         self.ui_messages.post(Panel(Markdown(content), title="Assistant", box=box.HORIZONTALS, padding=(0,1,0,0)))
+
+
 
     def _toolbar_fragments(self):
         try:
@@ -638,18 +630,19 @@ class LLMRepl:
         # Save messages, ignore tools NOT IN PROFILE DUH tags:[save messages]
 
         logger.info("LLMRepl shutdown complete.")
+
     def _build_system_prompt(self) -> str:
+        sections = [
+            self.base_system_prompt,
+        ]
         profile_str = ""
         if hasattr(self, "profile_manager"):
             profile_str = self.profile_manager.get_profile_string()
-
-
-        sections = [
-            self.base_system_prompt,
-            "### User Profile\n"
-            "What is known about the user; Use this to personalize responses:\n"
-            f"{profile_str}",
-        ]
+            sections.append(
+                "### User Profile\n"
+                "What is known about the user; Use this to personalize responses:\n"
+                f"{profile_str}"
+            )
 
         skills_summary = self.skills_manager.get_catalog_summary()
         if skills_summary:
@@ -667,6 +660,7 @@ class LLMRepl:
             )
 
         if self.api and self.client and sections:
+            # Should be a no-op most of the time.
             sections = self.compressor.compress_sections(sections)
         sections.append(f"workspace: {str(WORKSPACE_DIR)}")
         return "\n".join(sections)

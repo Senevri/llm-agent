@@ -6,7 +6,7 @@ output from this session.
 # Persistent files
 
 workspace is usually current working directory, but not always.
-Maintain three files in workspace. They are the ONLY cross-session memory.
+Maintain three files in workspace. 
 
 **plan.md** — current plan and status. Format:
     # Plan

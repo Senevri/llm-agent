@@ -370,7 +370,7 @@ class Compressor:
         try:
             logger.debug((self.api.context_limit, len(sections)))
 
-            if estimate_tokens(sections[:-1]) > self.api.context_limit:
+            if estimate_tokens(sections) > self.api.context_limit // 2:
                 # compressor = Compressor(self.api, self.max_context_messages)
                 content = self.ai_compress(sections[1:-1], max_compressed_tokens=self.api.context_limit//2)
 

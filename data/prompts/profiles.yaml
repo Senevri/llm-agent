@@ -4,6 +4,9 @@ platforms:
       repl: repl_windows
       agent: agent-uncontained
       environment: environment-windows
+  android:
+    patches:
+      enviornment: environment-android
 
 roles:
   chat:
@@ -20,6 +23,8 @@ roles:
   tiny_repl:
     snippets:
       - tiny_repl
+      - loop
+      - allowed_paths
   repl-dev:
     snippets:
       - repl

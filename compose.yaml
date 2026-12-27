@@ -27,6 +27,7 @@ services:
       # - OPENAI_API_KEY=${OPENAI_API_KEY}
       # - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
       # - MISTRAL_API_KEY=${MISTRAL_API_KEY}
+      - OPENROUTER_API_KEY=$(OPENROUTER_API_KEY)
       - OLLAMA_HOST=http://reikon.lan:11434
     # pids_limit: 100
     # deploy:

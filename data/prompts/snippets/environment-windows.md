@@ -9,3 +9,10 @@
   container as you, so they need the same endpoint discovery you use.
 - Programs that call the LLM should read `LLM_BASE_URL` or `OPENAI_BASE_URL`
   from the environment, falling back to `f"http://{get_gateway_ip()}:11434
+
+`run_bash` runs with no stdin and no TTY. Programs that need a terminal
+(vim, less, tmux, ssh without a command, ddgr without flags)
+will error out immediately rather than block.
+
+For ddgr specifically, use non-interactive mode:
+  ddgr --json -n 5 "search query"
