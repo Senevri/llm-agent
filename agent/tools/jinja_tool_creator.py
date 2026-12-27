@@ -16,11 +16,12 @@ Usage as module:
 from __future__ import annotations
 
 import argparse
-import ast
+import collections.abc
 import importlib.util
 import inspect
 import json
 import sys
+import types
 import typing
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -122,7 +123,7 @@ def _extract_param_description(docstring: str, param_name: str) -> str:
             for prefix in (f"{param_name}:", f"{param_name} (", f"*{param_name}:"):
                 if stripped.startswith(prefix):
                     # Get description (rest of line after colon)
-                    desc = stripped[len(prefix):].strip()
+                    desc = stripped[len(prefix) :].strip()
                     if desc.startswith(":"):
                         desc = desc[1:].strip()
                     # Check next lines for continuation
@@ -135,71 +136,75 @@ def _extract_param_description(docstring: str, param_name: str) -> str:
     return ""
 
 
+def _is_none_type(py_type: Any) -> bool:
+    return py_type is types.NoneType or py_type is type(None)
+
+
 def python_type_to_json_schema(py_type: Any) -> dict[str, Any]:
     """Convert a Python type annotation to a JSON Schema type."""
-    # Handle typing module generics (List[X], Dict[K, V], etc.)
-    if hasattr(py_type, "__origin__"):
-        origin = py_type.__origin__
-        args = py_type.__args__
+    origin = typing.get_origin(py_type)
+    args = typing.get_args(py_type)
 
-        if origin is type(None):
+    if origin is not None:
+        if _is_none_type(origin):
             return {"type": "null"}
 
+        # Handle PEP 604 (X | Y) and typing.Union / Optional
+        if origin in (typing.Union, types.UnionType):
+            non_none = [a for a in args if not _is_none_type(a)]
+            has_none = any(_is_none_type(a) for a in args)
+
+            if len(non_none) == 1 and has_none:
+                schema = python_type_to_json_schema(non_none[0])
+                schema["nullable"] = True
+                return schema
+
+            return {"anyOf": [python_type_to_json_schema(a) for a in args]}
+
         # Handle list, List, typing.List
-        if origin in (list, typing.List):
+        if origin is list:
             item_schema = python_type_to_json_schema(args[0]) if args else {}
             return {"type": "array", "items": item_schema}
 
         # Handle dict, Dict, typing.Dict
-        if origin in (dict, typing.Dict):
+        if origin is dict:
             return {"type": "object"}
 
         # Handle tuple, Tuple, typing.Tuple
-        if origin in (tuple, typing.Tuple):
+        if origin is tuple:
             if len(args) == 2 and args[1] is Ellipsis:
                 item_schema = python_type_to_json_schema(args[0])
                 return {"type": "array", "items": item_schema}
             return {"type": "array"}
 
         # Handle set, Set, typing.Set, frozenset
-        if origin in (set, typing.Set, frozenset):
+        if origin in (set, frozenset):
             item_schema = python_type_to_json_schema(args[0]) if args else {}
             return {"type": "array", "items": item_schema, "uniqueItems": True}
-
-        # Handle Union, Optional
-        if origin is typing.Union:
-            # Handle Optional[X] (Union[X, None])
-            non_none = [a for a in args if a is not type(None)]
-            if len(non_none) == 1 and type(None) in args:
-                schema = python_type_to_json_schema(non_none[0])
-                schema["nullable"] = True
-                return schema
-            # Multiple types - use anyOf
-            return {"anyOf": [python_type_to_json_schema(a) for a in args]}
 
         # Handle Literal
         if origin is typing.Literal:
             return {"enum": list(args)}
 
         # Handle Callable
-        if origin is typing.Callable:
+        if origin in (typing.Callable, collections.abc.Callable):
             return {"type": "function"}
 
         # Handle other typing generics (Sequence, Mapping, Iterable, Collection, etc.)
-        if hasattr(origin, "__name__"):
-            origin_name = origin.__name__
-            if origin_name in ("Sequence", "Iterable", "Collection"):
-                item_schema = python_type_to_json_schema(args[0]) if args else {}
-                return {"type": "array", "items": item_schema}
-            if origin_name in ("Mapping",):
-                return {"type": "object"}
+        origin_name = getattr(origin, "__name__", "")
+        if origin_name in ("Sequence", "Iterable", "Collection"):
+            item_schema = python_type_to_json_schema(args[0]) if args else {}
+            return {"type": "array", "items": item_schema}
+        if origin_name == "Mapping":
+            return {"type": "object"}
 
     # Handle basic types
-    type_map = {
+    type_map: dict[Any, dict[str, Any]] = {
         str: {"type": "string"},
         int: {"type": "integer"},
         float: {"type": "number"},
         bool: {"type": "boolean"},
+        types.NoneType: {"type": "null"},
         type(None): {"type": "null"},
         list: {"type": "array"},
         dict: {"type": "object"},
@@ -402,46 +407,46 @@ Examples:
 
   # Pretty print
   python -m agent.tools.jinja_tool_creator -f my_tools.py -fn my_func --pretty
-        """
+        """,
     )
 
     parser.add_argument(
         "-f", "--file",
         required=True,
-        help="Path to the Python file containing the function"
+        help="Path to the Python file containing the function",
     )
     parser.add_argument(
         "-fn", "--function",
         required=True,
-        help="Name of the function to create a tool for"
+        help="Name of the function to create a tool for",
     )
     parser.add_argument(
         "-n", "--name",
-        help="Tool name (defaults to function name)"
+        help="Tool name (defaults to function name)",
     )
     parser.add_argument(
         "-d", "--description",
-        help="Tool description (defaults to function docstring)"
+        help="Tool description (defaults to function docstring)",
     )
     parser.add_argument(
         "-r", "--required",
         nargs="*",
         default=[],
-        help="List of required parameter names (overrides auto-detection)"
+        help="List of required parameter names (overrides auto-detection)",
     )
     parser.add_argument(
         "-o", "--output",
-        help="Output file path (defaults to stdout)"
+        help="Output file path (defaults to stdout)",
     )
     parser.add_argument(
         "--pretty",
         action="store_true",
-        help="Pretty print JSON output"
+        help="Pretty print JSON output",
     )
     parser.add_argument(
         "--compact",
         action="store_true",
-        help="Compact JSON output (no whitespace)"
+        help="Compact JSON output (no whitespace)",
     )
 
     args = parser.parse_args()

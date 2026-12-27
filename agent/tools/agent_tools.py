@@ -301,6 +301,10 @@ def replace_lines_in_file(
 
 def read_file_lines(path: str, start_line: int = 1, end_line: int | None = None) -> str:
     """Read specific lines of a file (1-indexed)."""
+
+    start_line = int(start_line)
+    if end_line:
+        end_line=int(end_line)
     logger.info(f"Reading lines {start_line} to {end_line} of file: {to_relative(path)}")
     path = _relative_paths_helper(path)
     try:
